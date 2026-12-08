@@ -1,7 +1,48 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-11-16 (reescritura de historial: autoría + mensajes purgados en los 4 repos).
+> cada cambio significativo. Última actualización: 2026-12-08 (reboot de máquina ejecutado → tmpfs vaciado → caché de streaming sin permisos; fix permanente en StartupCommand).
+
+## 🆕 2026-12-08 (noche) — Tras el reboot: VOD 404 anti-probe (tmp/cache creado como root por warmCache)
+
+**Síntomas**: tras reiniciar el servidor (el reboot pendiente de la entrada anterior — `who -b` 22:53:59), la URL VOD `/movie/{user}/{pass}/{id}.mp4` daba 404 con cuerpo de nginx aunque el panel mostraba la película encodeada y lista. `player_api.php` con las mismas credenciales respondía 200 auth=1.
+
+**Cadena de causa raíz** (4 eslabones):
+1. `/home/uypanel/tmp` es **tmpfs** (fstab, 6 GB) → se vacía en cada reboot de máquina.
+2. `service start` hace `chown -R uypanel:uypanel /home/uypanel/tmp` cuando tmp AÚN está vacío; luego `startup` corre **como root** y `UyPanel_Autoloader::warmCache()` (línea 19 de StartupCommand) crea `tmp/cache/` + `autoload_map` como **root:root 755**.
+3. `cron:cache` (uypanel, cada minuto) no puede crear dentro los subdirectorios `streams/`, `lines/`, `series/` (mkdir silencioso con @) ni sobrescribir los ficheros root-owned → **subdirectorios inexistentes**.
+4. `cron:cache_engine` (uypanel, cada 5 min) escribe vía `file_put_contents` a rutas inexistentes → falla en silencio; los crons root (root_signals/root_mysql) SÍ reescriben `settings`/`servers` cada minuto (efecto secundario de `SettingsRepository::getAll(true)`/`ServerRepository::getAll(true)` → FileCache::setCache) enmascarando el problema. Resultado: sin `stream_{id}` ni `line_c_*` → `auth.php` → `INVALID_STREAM_ID`; y sin `cache_complete` → `CACHE_INCOMPLETE` → **404 anti-probe** (emula nginx por diseño).
+
+**Diagnóstico rápido que funcionó**: `ls tmp/cache/` (faltaban streams/lines/series) → `stat` (root:root 755) → HEAD daba 200 vacío porque nginx devuelve 200 a métodos ≠ GET/POST (`if ($request_method !~ ^(GET|POST)$) return 200;` en nginx.conf — no confundir con un 200 real).
+
+**Fix inmediato**: `sudo chown -R uypanel:uypanel /home/uypanel/tmp/cache` → el siguiente `cron:cache_engine` programado (23:15) completó el ciclo entero (820 streams + 13 lines + series, `cache_complete` escrito, `last_cache_taken=1s`) → VOD 302 → /vauth/{token} → 206 video/mp4 ✓.
+
+**Fix permanente** (commit en StartupCommand, repo + prod): tras `warmCache()`, si euid==0 → `exec('chown -R uypanel:uypanel '.escapeshellarg(TMP_PATH))`. Verificado ejecutando `startup 1` como root: autoload_map/cache/logs quedan uypanel-owned.
+
+**Gotchas/lecciones**:
+- `cron:cache_engine force` (padre) sale en silencio con exit 0 sin completar — NO usarlo para regenerar; el cron programado sin args SÍ completa (el `shell_exec("kill -9 ...")` de la rama sin-args mata wrappers cuyo cmdline contiene 'cache_engine' — al lanzar a mano desde shell, el propio wrapper puede morir con "Killed"/"Operation not permitted"; bajo cron es inofensivo).
+- Los crons root reescriben `settings`/`servers` como root cada minuto (side-effect de getAll(true)) — tras el chown del directorio, uypanel los reemplaza vía rename sin problema (rename solo exige permiso de escritura del directorio).
+- `lines_logs` no registra fallos previos a la resolución de usuario (INVALID_STREAM_ID/CACHE_INCOMPLETE no loguean; con enable_cache el streaming ni conecta a BD para loguear).
+- Tras un reboot de máquina hay que verificar `ls /home/uypanel/tmp/cache/` (streams/lines/series presentes + owner uypanel) además del estado del servicio.
+
+## 🆕 2026-12-08 — Incidente: panel caído (nginx/valkey/nginx_rtmp muertos por limpieza de scope de sesión) + scripts contentDownload2 sin +x
+
+**Síntomas**: panel `http://198.27.81.133/7JDEeDMG` sin respuesta (conexión rechazada); `stop.sh`/`restart.sh` de `/opt/contentDownload2` daban "Permission denied" incluso como root. El usuario lo atribuyó al reinicio pendiente por actualización de kernel — **no fue eso** (uptime intacto, 22 días; el kernel 6.12.121 se instaló a las 06:42 por unattended-upgrades y el reboot sigue pendiente).
+
+**Causa raíz 1 (panel)**: valkey, nginx y nginx_rtmp vivían en `session-32.scope` (scope de una sesión SSH vieja de debian, de la era del swap de binarios del 16/11), NO en el cgroup de `uypanel.service`. A las 21:03:32 un `systemctl daemon-reexec` lanzado desde la sesión SSH del usuario + restart de dbus/logind → logind limpió la sesión 32 muerta → **SIGTERM a todo el scope** → los 3 demonios murieron limpios (valkey shutdown OK; nginx/nginx_rtmp unlink de pidfiles). php-fpm ×4, demonios PHP y 2 jobs ffmpeg sobrevivieron (sí están en uypanel.service). El self-heal no reaccionó: RootSignalsCronJob solo reinicia ante 500/502 de `/init`, no ante conexión rechazada.
+
+**Causa raíz 2 (scripts)**: el usuario ejecutó `chmod -x start.sh restart.sh stop.sh` (con MENOS) al clonar el repo → sin bit de ejecución → "Permission denied" incluso como root. Fix: `chmod +x` (aplicado).
+
+**Restauración** (elección del usuario: sin tocar ffmpeg/php-fpm):
+- **Valkey**: `systemd-run --system --unit=uypanel-valkey --property=User=uypanel --property=Type=forking --property=PIDFile=/home/uypanel/bin/redis/redis-server.pid …` → **falló**: el redis.conf de prod tenía `server-threads 4` + `server-thread-affinity true` (líneas 59-60, KeyDB-only — el gotcha del skill RESUCITADO: el conf se editó el 16/11 01:08 DESPUÉS de arrancar valkey, que no se reiniciaba desde entonces). Comentadas ambas líneas (backup `redis.conf.bak-keydb-20261208`) → OK.
+- **nginx**: con `User=uypanel` + Type=forking → EACCES escribiendo su pidfile (misterio del sandbox de la unidad sin resolver: `touch` como uypanel DENTRO de la unidad sí funciona). Funcionó replicando la invocación del script del servicio: `systemd-run --property=Type=forking --property=PIDFile=/home/uypanel/bin/nginx/logs/nginx.pid sudo -u uypanel nginx` (unit `uypanel-nginx`).
+- **nginx_rtmp**: EACCES igual dentro de la unidad (con User= y con sudo-wrapped); **fuera de la unidad funciona** → arrancado a mano y reubicado con `systemd-run --system --scope --unit=uypanel-nginx-rtmp sudo -u uypanel nginx_rtmp` (scope duradero en system.slice).
+- **Estado final**: 80/443 (nginx), 6379 (valkey, PONG con auth), 31210 (nginx_rtmp), 1950 (contentDownload2, intacto), ffmpeg ×2 y php-fpm intactos. Panel: 302 → /login → 200 ✓.
+
+**Pendiente/lecciones**:
+- Las unidades transitorias NO sobreviven al reboot (correcto: uypanel.service arranca todo en su cgroup al boot). El próximo `systemctl restart uypanel` normaliza todo (mata ffmpeg → hacer en ventana).
+- Tras el reboot pendiente, **contentDownload2 NO auto-arranca** (no tiene unit systemd; RESTART.md menciona `iptv-content-download.service` que no existe) → `sudo /opt/contentDownload2/start.sh`.
+- **Seguridad**: valkey en `bind *` (0.0.0.0:6379) recibe escaneo constante (log lleno de "SECURITY ATTACK" cross-protocol y clientes cerrados por output buffer); contentDownload2 corre como ROOT en 0.0.0.0:1950 con users.json generado del ejemplo (admin/admin123 por defecto) — cambiar contraseña y considerar firewall/binding a localhost.
 
 ## 🆕 2026-11-16 — Reescritura de historial git: autoría unificada + mensajes purgados (los 4 repos)
 

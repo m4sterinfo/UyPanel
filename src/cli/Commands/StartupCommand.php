@@ -18,6 +18,14 @@ class StartupCommand implements CommandInterface {
 		UyPanel_Autoloader::clearCache();
 		UyPanel_Autoloader::warmCache();
 
+				// tmpfs: al reiniciar la máquina /home/uypanel/tmp se vacía y warmCache (como root)
+				// recrea tmp/cache como root:root — uypanel no puede crear dentro streams/, lines/
+				// ni series/ y el motor de streaming responde 404 anti-probe (INVALID_STREAM_ID /
+				// CACHE_INCOMPLETE). Devolver la propiedad al usuario del servicio.
+		if (posix_geteuid() === 0) {
+			exec('chown -R uypanel:uypanel ' . escapeshellarg(TMP_PATH));
+		}
+
 		$rFixCron = false;
 		if (!empty($rArgs[0]) && intval($rArgs[0]) == 1) {
 			$rFixCron = true;
