@@ -236,6 +236,13 @@ journalctl -u uypanel -f
      `AppConfig.php` dentro dice la versión nueva.
   5. Actualizar `UyPanel_Update/changelog.json` (entrada de la versión nueva) —
      el popup de update del panel la lee de ahí.
+  6. **El CI REEMPLAZA los assets subidos a mano**: al publicar la release,
+     `Build Release Assets` re-construye TODO desde el tag y sobreescribe los
+     assets (caso 2.0.10: subí los assets con `gh release create ... <files>` y
+     el CI los reemplazó por sus builds — tamaños distintos, contenido
+     equivalente). Opciones: crear la release SIN assets y dejar que el CI los
+     suba, o subirlos a mano y auditar los DEFINITIVOS tras el run del CI.
+     Auditar SIEMPRE los assets finales descargándolos del release.
 - Releases: 2.0.1 (2026-11-02), 2.0.2, 2.0.3 (2026-11-14: fix instalador —
   `libcurl3t64-gnutls` + `libsodium23` faltantes causaban 502 en servers
   nuevos; política de SO en docs: Debian 13 recomendado, Ubuntu 22.04 y
@@ -263,7 +270,11 @@ journalctl -u uypanel -f
   update vive en `UyPanel_Update/changelog.json` (repo aparte — actualizarlo
   TAMBIÉN en cada release; estaba atrasado hasta 2.0.6), 2.0.8 (2026-11-16:
   política de SO del instalador), 2.0.9 (2026-11-16: contrato nginx↔PHP
-  `XC_*`→`UY_*` fase 1 + binarios del payload limpios).
+  `XC_*`→`UY_*` fase 1 + binarios del payload limpios), 2.0.10 (2026-12-08:
+  fix crítico de streaming tras reboot de máquina — el startup como root
+  recreaba tmp/cache root-owned y el cache engine fallaba en silencio → 404
+  anti-probe en todo el streaming; StartupCommand ahora chown-ea tmp/ a
+  uypanel; fix del Makefile: hashes.md5 deduplicado + hash de UyPanel.zip).
 - **Historial git reescrito (2026-11-16)**: autoría unificada a m4sterinfo +
   mensajes purgados en los 4 repos (git-filter-repo; bundles de rollback en
   `/home/debian/history_rewrite_backup/`). Los SHAs viejos NO existen —
@@ -364,3 +375,29 @@ journalctl -u uypanel -f
   actualizar binarios, REFRESCAR estos tarballs desde
   `third_party/UyPanel_Binaries/out/<target>.tar.gz` o los LBs nuevos
   instalarán binarios viejos.
+- **Reboot de máquina → caché de streaming sin permisos** (incidente 2026-12-08,
+  fix en 2.0.10): `/home/uypanel/tmp` es tmpfs (fstab) y se vacía al reiniciar;
+  el `startup` corre como root y el warmCache del autoload creaba `tmp/cache`
+  como root:root 755 → uypanel no podía crear `streams/`, `lines/`, `series/` →
+  el cache engine fallaba en silencio (@ en FileCache) → `auth.php` respondía
+  404 anti-probe en TODO el streaming (`INVALID_STREAM_ID` sin `stream_{id}`,
+  `CACHE_INCOMPLETE` sin `cache_complete`). Los crons root enmascaran el
+  problema reescribiendo `settings`/`servers` como root cada minuto (side-effect
+  de `SettingsRepository::getAll(true)`/`ServerRepository::getAll(true)` →
+  FileCache). Tras un reboot verificar `ls /home/uypanel/tmp/cache/`
+  (subdirectorios + owner uypanel). Fix permanente: StartupCommand hace
+  `chown -R uypanel:uypanel tmp/` si euid==0; installs < 2.0.10 necesitan update.
+- **HEAD no sirve para probar streaming**: nginx devuelve 200 vacío a métodos
+  ≠ GET/POST (`if ($request_method !~ ^(GET|POST)$) return 200;`) ANTES de
+  llegar a PHP — un 200 en HEAD no indica que la URL funcione; probar con GET
+  (Range para VOD, `--max-time` para live TS que es infinito).
+- **`cron:cache_engine force` sale en silencio sin completar** (exit 0, sin
+  `cache_complete` ni `last_cache` nuevos) — NO usarlo para regenerar; el cron
+  programado sin args SÍ completa (~1s con 819 streams). Su `kill -9` a
+  procesos con 'cache_engine' en el cmdline puede matar el wrapper de shell al
+  lanzarlo a mano (inofensivo bajo cron).
+- **Caché de streaming (ruta de auth.php)**: exige `tmp/cache/streams/stream_{id}`,
+  `tmp/cache/lines/line_c_{user}_{pass}` (case-sensitive según setting) y
+  `tmp/cache/cache_complete`. Con enable_cache el streaming NO conecta a BD —
+  los fallos previos a la resolución de usuario no aparecen en `lines_logs`
+  (diagnosticar leyendo las cachés con igbinary, no por logs).
