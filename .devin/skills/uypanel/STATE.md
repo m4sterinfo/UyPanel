@@ -1,7 +1,15 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-08 (reboot de máquina ejecutado → tmpfs vaciado → caché de streaming sin permisos; fix permanente en StartupCommand).
+> cada cambio significativo. Última actualización: 2026-12-08 (release 2.0.10: fix streaming post-reboot propagado a GitHub).
+
+## 🆕 2026-12-08 (noche) — Release 2.0.10: fix de streaming post-reboot propagado
+
+Tras el incidente de arriba (VOD 404 por tmp/cache root-owned tras reboot), el usuario pidió propagar el fix a otros servidores → **push + release completa**:
+- **Commits en main** (pusheados a GitHub): `db6769a0` (fix StartupCommand chown tmp), `86b7a403` (bump 2.0.10), `5502f6b4` (fix Makefile hashes.md5).
+- **Fix de build descubierto al auditar**: `dist/hashes.md5` acumulaba entradas obsoletas entre builds (los targets añaden con `>>` sin deduplicar) y `make main` NUNCA registraba el hash de `UyPanel.zip` → `md5sum -c` fallaba. Makefile corregido: cada paso purga la entrada previa del mismo nombre antes de añadir + el instalador también se registra.
+- **Release 2.0.10** en GitHub con los 5 assets estándar (UyPanel.zip 496MB, loadbalancer.tar.gz 341MB, update.tar.gz, loadbalancer_update.tar.gz, hashes.md5). Auditoría del delta: los 4 payloads contienen el fix (grep chown) y versión interna 2.0.10.
+- **changelog.json** en UyPanel_Update actualizado + pusheado (5130ad4) — los paneles existentes lo verán vía cron:update.
 
 ## 🆕 2026-12-08 (noche) — Tras el reboot: VOD 404 anti-probe (tmp/cache creado como root por warmCache)
 
