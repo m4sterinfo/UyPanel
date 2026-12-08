@@ -424,12 +424,16 @@ lb_archive_move:
 	@echo "==> Moving LB archive to: ${DIST_DIR}/${LB_ARCHIVE_NAME}"
 	@rm -f ${DIST_DIR}/${LB_ARCHIVE_NAME}
 	@mv ${DIST_DIR}/${TEMP_ARCHIVE_NAME} ${DIST_DIR}/${LB_ARCHIVE_NAME}
+	@grep -v " ${LB_ARCHIVE_NAME}$$" "${DIST_DIR}/${HASH_FILE}" > "${DIST_DIR}/${HASH_FILE}.tmp" 2>/dev/null || true
+	@mv "${DIST_DIR}/${HASH_FILE}.tmp" "${DIST_DIR}/${HASH_FILE}" 2>/dev/null || true
 	md5sum "${DIST_DIR}/${LB_ARCHIVE_NAME}" | awk -v name="${LB_ARCHIVE_NAME}" '{print $$1, name}' >> "${DIST_DIR}/${HASH_FILE}"
 
 lb_update_archive_move:
 	@echo "==> Moving LB update archive to: ${DIST_DIR}/${LB_UPDATE_ARCHIVE_NAME}"
 	@rm -f ${DIST_DIR}/${LB_UPDATE_ARCHIVE_NAME}
 	@mv ${DIST_DIR}/${TEMP_ARCHIVE_NAME} ${DIST_DIR}/${LB_UPDATE_ARCHIVE_NAME}
+	@grep -v " ${LB_UPDATE_ARCHIVE_NAME}$$" "${DIST_DIR}/${HASH_FILE}" > "${DIST_DIR}/${HASH_FILE}.tmp" 2>/dev/null || true
+	@mv "${DIST_DIR}/${HASH_FILE}.tmp" "${DIST_DIR}/${HASH_FILE}" 2>/dev/null || true
 	md5sum "${DIST_DIR}/${LB_UPDATE_ARCHIVE_NAME}" | awk -v name="${LB_UPDATE_ARCHIVE_NAME}" '{print $$1, name}' >> "${DIST_DIR}/${HASH_FILE}"
 
 main_archive_move:
@@ -441,12 +445,17 @@ main_update_archive_move:
 	@echo "==> Moving MAIN update archive to: ${DIST_DIR}/${MAIN_UPDATE_ARCHIVE_NAME}"
 	@rm -f ${DIST_DIR}/${MAIN_UPDATE_ARCHIVE_NAME}
 	@mv ${DIST_DIR}/${TEMP_ARCHIVE_NAME} ${DIST_DIR}/${MAIN_UPDATE_ARCHIVE_NAME}
+	@grep -v " ${MAIN_UPDATE_ARCHIVE_NAME}$$" "${DIST_DIR}/${HASH_FILE}" > "${DIST_DIR}/${HASH_FILE}.tmp" 2>/dev/null || true
+	@mv "${DIST_DIR}/${HASH_FILE}.tmp" "${DIST_DIR}/${HASH_FILE}" 2>/dev/null || true
 	md5sum "${DIST_DIR}/${MAIN_UPDATE_ARCHIVE_NAME}" | awk -v name="${MAIN_UPDATE_ARCHIVE_NAME}" '{print $$1, name}' >> "${DIST_DIR}/${HASH_FILE}"
 
 main_install_archive:
 	@echo "==> Creating installer archive: ${DIST_DIR}/${MAIN_ARCHIVE_INSTALLER}"
 	@rm -f ${DIST_DIR}/${MAIN_ARCHIVE_INSTALLER}
 	@zip -r ${DIST_DIR}/${MAIN_ARCHIVE_INSTALLER} install && zip -j ${DIST_DIR}/${MAIN_ARCHIVE_INSTALLER} ${DIST_DIR}/${MAIN_ARCHIVE_NAME}
+	@grep -v " ${MAIN_ARCHIVE_INSTALLER}$$" "${DIST_DIR}/${HASH_FILE}" > "${DIST_DIR}/${HASH_FILE}.tmp" 2>/dev/null || true
+	@mv "${DIST_DIR}/${HASH_FILE}.tmp" "${DIST_DIR}/${HASH_FILE}" 2>/dev/null || true
+	md5sum "${DIST_DIR}/${MAIN_ARCHIVE_INSTALLER}" | awk -v name="${MAIN_ARCHIVE_INSTALLER}" '{print $$1, name}' >> "${DIST_DIR}/${HASH_FILE}"
 	@echo "==> Remove archive: ${DIST_DIR}/${MAIN_ARCHIVE_NAME}"
 	rm -rf ${DIST_DIR}/${MAIN_ARCHIVE_NAME}
 
