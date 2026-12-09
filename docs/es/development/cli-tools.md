@@ -63,6 +63,7 @@ Para ver todos los comandos disponibles:
 | `plex_item` | `PlexItemCommand` | Procesado de un elemento Plex (película/serie) | uypanel |
 | `watch_item` | `WatchItemCommand` | Procesado de un elemento Watch (búsqueda/actualización TMDB) | uypanel |
 | `migrate` | `MigrateCommand` | Migración de datos desde la BD `uypanel_migrate` | uypanel |
+| `remote_import` | `RemoteImportCommand` | Volcado por SSH del server viejo (XUI.ONE/UyPanel/XC-VM) hacia `uypanel_migrate` | uypanel |
 | `balancer` | `BalancerCommand` | Instalación/configuración del balanceador vía SSH | root |
 
 > Comandos opcionales (registro condicional vía `file_exists()`): `cache_handler`, `balancer`, `migrate`.

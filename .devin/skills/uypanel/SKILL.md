@@ -97,6 +97,45 @@ sudo /home/uypanel/bin/php/bin/php /home/uypanel/console.php <comando>   # CLI d
 journalctl -u uypanel -f
 ```
 
+## Migración desde panel antiguo (asistente SSH, 2.0.11)
+
+- **Flujo**: setup web (primer arranque) → tarjeta "Import from an Old Server (SSH)"
+  → `console.php remote_import` (background) → checklist por tipo de contenido →
+  `console.php migrate` con opciones `group:*`.
+- **Archivos**: `src/cli/Commands/RemoteImportCommand.php` + `src/cli/remote_import_logic.php`
+  (worker SSH), `src/cli/migration_logic.php` (modo wizard), `src/public/Views/admin/setup.php`
+  (UI + AJAX `?remote_update=1`).
+- **Estado**: `tmp/.remote_import.status` (JSON: phase detect/dump/done/error, bytes/progress/log);
+  opciones en `tmp/.remote_import.json` (chmod 600, **se borra tras el auth SSH**).
+- **Dump source**: preferencia por el backup más reciente de `/home/xui/backups`
+  (mismo formato que mysqldump, sin USE/CREATE DATABASE; gzip on-the-wire con
+  `gunzip -c |` local); fallback a mysqldump en vivo (`--single-transaction --quick
+  --skip-lock-tables --no-tablespaces --skip-triggers`).
+- **Auth MySQL remota en cascada**: unix_socket root → credenciales del config.ini
+  (`[Encrypted]` puede venir plano o cifrado) → password MySQL opcional del formulario.
+- **Modo wizard en migration_logic**: opciones `group:lines|resellers|bouquets|categories|
+  live|radio|movies|series|providers|servers|epg|blocked|tickets|profiles|watch_folders`
+  → expanden a tablas + filtro `WHERE type IN (...)` (1=live,3=creados; 2=películas;
+  4=radio; 5=episodios) con JOINs anti-huérfanos en `streams_servers`/`streams_options`/
+  `streams_episodes`. **Remapeo de servidores**: main del origen → main local (preservado),
+  LBs con IDs nuevos; `streams_servers.server_id/parent_id`, `lines.force_server_id`,
+  `streams.tv_archive_server_id/vframes_server_id` pasan por `$rServerMap` (sin mapeo → fila saltada).
+  La ruta legacy (tablas sueltas, sin `group:`) queda intacta.
+- **Gotchas** (lecciones de la implementación, ver STATE.md 2026-12-09):
+  - Un `require` desde un método de clase hace las variables top-level del incluido
+    LOCALES al método: las funciones con `global $x` necesitan `global` declarado
+    también en el top del archivo incluido (si no: `ValueError: Path cannot be empty`
+    silencioso, solo en `tmp/logs/error_log.log` base64).
+  - El cliente `mariadb` NO lee `MYSQL_USER` del entorno (solo HOST/TCP_PORT/PWD) —
+    usuario en argv, password por env.
+  - Streams ssh2 no-bloqueantes: `feof()` prematuro trunca el dump a 0 bytes → usar
+    modo bloqueante + `stream_set_timeout()` (el timeout funciona en streams ssh2:
+    fread vacío con feof=false = stall; feof=true = EOF real).
+  - MariaDB ≥10.6: `lines` es palabra reservada (backticks en SQL de test).
+  - El usuario del panel NO tiene CREATE DATABASE global → limpiar `uypanel_migrate`
+    con DROP TABLE (no DROP DATABASE). El instalador ya la crea.
+  - `opcache.validate_timestamps` default → desplegar PHP a prod = copiar ficheros, sin restart.
+
 ## Entorno de producción (servidor actual)
 
 - Debian 13 (trixie), 8 cores, 32 GB RAM, IP `198.27.81.133`
