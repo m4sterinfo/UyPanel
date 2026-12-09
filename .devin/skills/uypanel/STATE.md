@@ -1,7 +1,41 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-08 (release 2.0.10: fix streaming post-reboot propagado a GitHub).
+> cada cambio significativo. Última actualización: 2026-12-09 (asistente de importación remota por SSH — release pendiente 2.0.11).
+
+## 🆕 2026-12-09 — Asistente de importación desde servidor antiguo por SSH (primer arranque)
+
+**Qué es**: paso nuevo en la página de setup (primer arranque post-instalación) que conecta por SSH root al server viejo (XUI.ONE/UyPanel/XC-VM), detecta el panel, lee su config y vuelca la BD remota en streaming a `uypanel_migrate` — sin dump manual. Después el checklist existente de `console.php migrate` importa lo seleccionado.
+
+**Archivos** (4, en el repo, pendiente de release 2.0.11):
+- `src/cli/Commands/RemoteImportCommand.php` (NUEVO): comando CLI `remote_import` (auto-registrado por CommandRegistry).
+- `src/cli/remote_import_logic.php` (NUEVO): worker SSH — detecta panel (`/home/xui/config/config.ini` → XUI.ONE, `/home/uypanel/config/config.ini` → UyPanel, `/home/xtreamcodes/iptv_xtream_codes/config.ini` → XC-VM), parsea `database=` + credenciales `[Encrypted]`, auth MySQL en cascada (unix_socket root → creds del config → password MySQL opcional del formulario), limpia `uypanel_migrate` (DROP TABLE, el usuario del panel no tiene CREATE DATABASE), y streama el dump. Estado en `tmp/.remote_import.status` (JSON: phase detect/dump/done/error + bytes/progress/log); opciones en `tmp/.remote_import.json` (chmod 600, **se borra justo tras el auth SSH** — las credenciales nunca persisten).
+- `src/cli/migration_logic.php` (MODIFICADO): modo wizard con claves `group:*` en `.migration.options` → expande a tablas + **filtro por tipo de stream** (1=live,3=creados / 2=películas / 4=radio / 5=series) con JOINs en `streams_servers`/`streams_options`/`streams_episodes` (excluye huérfanos); `providers` añadido a `$rXUITableList` por defecto; **remapeo de servidores** en modo wizard: el main del origen mapea al main local (preservado), los LB se importan con IDs nuevos y `streams_servers.server_id`/`parent_id`/`lines.force_server_id`/`streams.tv_archive_server_id`/`vframes_server_id` se remapean vía `$rServerMap` (sin mapeo → fila saltada). La ruta legacy (tablas sueltas, sin `group:`) queda intacta.
+- `src/public/Views/admin/setup.php` (MODIFICADO): endpoint AJAX `?remote_update=1` (status JSON), POST `remote_import` (escribe opciones + lanza `console.php remote_import` en background), tarjeta "Import from an Old Server (SSH)" (host, puerto, password root, password MySQL opcional, checkbox "usar backup existente"), vista de progreso con polling (fase + MB + barra; done → reload; error → mensaje + botón volver), y **checklist por tipo de contenido** (grupos con counts reales: Líneas, Resellers, Bouquets, Categorías, Live, Radio, Películas, Series+Episodios, MAG, E2, Proveedores, LBs, EPG, Blocked, Tickets, Perfiles, Watch Folders → checkboxes `migrate#group:X`). La rama legacy (sin `access_codes`) sigue con el checklist por tabla.
+
+**Dump source (decisión del usuario)**: XUI.ONE guarda dumps en `/home/xui/backups` (mismo formato que mysqldump de la BD `xui`, sin USE/CREATE DATABASE) → si `prefer_backup` está activo (default ON en la UI) se usa el más reciente (`ls -1t *.sql.gz *.sql`); transferencia gzip comprimida con `gunzip -c |` local en el pipe; fallback automático a mysqldump en vivo (`--single-transaction --quick --skip-lock-tables --no-tablespaces --skip-triggers`).
+
+**Gotchas descubiertos en la implementación** (lecciones):
+- Un `require` desde un **método de clase** (CommandInterface::execute) hace que las variables top-level del incluido sean **locales al método** — las funciones del archivo con `global $x` resuelven al scope global real (vacío). Solución: `global $rStatus, $rStatusFile, $rOptionsFile;` al inicio del archivo incluido. (Causó `ValueError: Path cannot be empty` silencioso — solo visible en `tmp/logs/error_log.log` base64).
+- El cliente `mariadb`/`mysql` **NO lee `MYSQL_USER` del entorno** (solo MYSQL_HOST/MYSQL_TCP_PORT/MYSQL_PWD) → el usuario va en argv (no es secreto), el password por env.
+- Streams ssh2 **no-bloqueantes**: `feof()` devuelve true prematuramente → dump truncado a 0 bytes. Usar **modo bloqueante + `stream_set_timeout()`** (funciona en streams ssh2): fread vacío con feof=false = stall (300s), feof=true = EOF real.
+- MariaDB ≥10.6: `lines` es palabra reservada (backticks obligatorios en tests).
+- El header `/*M!999999\- enable the sandbox mode */` de dumps MariaDB ≥10.11 es inofensivo restaurando en 11.8.
+- `opcache.validate_timestamps` default (1) → desplegar PHP a prod = copiar archivos, sin restart.
+
+**Validación E2E** (entorno de prueba `/home/debian/uypanel_test/` = copia de src con config propio → BD `uypanel_test`; harness recreable, ver abajo):
+- Motor wizard: dump XUI sintético (24 tablas) → grupos live/movies/series sin radio, huérfanos de `streams_servers` excluidos por JOIN, main local preservado, LB importado con ID nuevo, `force_server_id` remapeado, `streams_options` filtrado por JOIN (2 de 4).
+- Ruta legacy intacta: opciones por tabla → 6 streams (radio incluida), sin remapeo.
+- SSH real vía Docker (contenedor debian:12 + sshd root + MariaDB + `/home/xui/config/config.ini`): detección XUI.ONE, unix_socket auth, mysqldump en vivo (41.9 MB / 300k filas en 7.3s) y **ruta backup** (`.sql.gz` 8.4 MB streamado y restaurado con la BD origen BORRADA). Rutas de error: host inaccesible, SSH auth fail, MySQL auth fail → status JSON con mensaje claro + opciones borradas.
+- Vista: render first-run HTTP 200 con tarjeta SSH + checklist de 16 grupos (`migrate#group:*`).
+
+**Pendiente**:
+- ⏭️ Release 2.0.11 (commit + push + payload + changelog.json en UyPanel_Update) — el usuario decide cuándo.
+- ⏭️ Desplegar a prod (copiar 4 ficheros a `/home/uypanel/`; opcache revalida solo).
+- ⏭️ El usuario aportará MÁS ejemplos de dumps de otros paneles → ampliar el detector (registry de paneles: rutas de config + parser + mapa de grupos). El sistema ya está preparado (arrays `$rPanels` en remote_import_logic, `$rGroupMapXUI`/`$rGroupMapLegacy` en migration_logic).
+- ⏭️ Rama legacy de XC v2 original: el checklist por grupos usa tablas XUI; para fuentes legacy el checklist sigue siendo por tabla (los grupos legacy están mapeados en migration_logic pero la UI no los genera aún).
+
+**Harness de prueba** (si se necesita re-crear): copiar `src/` → `/home/debian/uypanel_test/`, `config/config.ini` con BD `uypanel_test` + usuario con grants en `uypanel_test.*` y `uypanel_migrate.*` (localhost Y 127.0.0.1), `mkdir tmp`; dump XUI sintético = extraer CREATE TABLE del dump real (regex `^CREATE TABLE \`name\` \(` hasta `^\) ENGINE`) + INSERTs sintéticos; contenedor SSH fake: `docker run -d --name oldpanel -p 127.0.0.1:2222:22 debian:12 sleep infinity` + openssh-server/mariadb-server + PermitRootLogin yes + config XUI + BD `xui`.
 
 ## 🆕 2026-12-08 (noche) — Release 2.0.10: fix de streaming post-reboot propagado
 

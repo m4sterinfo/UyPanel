@@ -3,9 +3,90 @@
 // Requires admin.php already loaded, $db available
 set_time_limit(0);
 ini_set('memory_limit', -1);
-$rXUITableList = array('access_codes', 'users', 'blocked_ips', 'blocked_uas', 'blocked_isps', 'bouquets', 'enigma2_devices', 'mag_devices', 'epg', 'users_groups', 'users_packages', 'rtmp_ips', 'streams_series', 'streams_episodes', 'servers', 'streams', 'streams_options', 'streams_servers', 'streams_categories', 'tickets', 'tickets_replies', 'profiles', 'lines', 'watch_folders');
+$rXUITableList = array('access_codes', 'users', 'blocked_ips', 'blocked_uas', 'blocked_isps', 'bouquets', 'enigma2_devices', 'mag_devices', 'epg', 'users_groups', 'users_packages', 'rtmp_ips', 'streams_series', 'streams_episodes', 'servers', 'streams', 'streams_options', 'streams_servers', 'streams_categories', 'tickets', 'tickets_replies', 'profiles', 'providers', 'lines', 'watch_folders');
 $rTableList = array('reg_users', 'users', 'enigma2_devices', 'mag_devices', 'user_output', 'streaming_servers', 'series', 'series_episodes', 'streams', 'streams_sys', 'streams_options', 'stream_categories', 'bouquets', 'member_groups', 'packages', 'rtmp_ips', 'epg', 'blocked_ips', 'blocked_user_agents', 'isp_addon', 'tickets', 'tickets_replies', 'transcoding_profiles', 'watch_folders', 'categories', 'epg_sources', 'members', 'blocked_isps', 'groups', 'servers', 'stream_servers');
 $rMigrateOptions = (json_decode(file_get_contents(TMP_PATH . '.migration.options'), true) ?: array());
+
+// ─── Content-type groups (setup wizard) ──────────────────────────
+// Options may carry 'group:<name>' keys from the first-run wizard. They are
+// expanded into the physical tables to migrate and, for streams, into a type
+// filter (1=live, 2=movies, 3=created, 4=radio, 5=series episodes).
+$rWizardGroups = array();
+foreach ($rMigrateOptions as $rOpt) {
+    if (is_string($rOpt) && strpos($rOpt, 'group:') === 0) {
+        $rWizardGroups[] = substr($rOpt, 6);
+    }
+}
+$rWizardMode = (count($rWizardGroups) > 0);
+$rStreamTypes = array();
+if ($rWizardMode) {
+    $rGroupMapXUI = array(
+        'lines' => array('lines'),
+        'mag_devices' => array('mag_devices'),
+        'enigma2_devices' => array('enigma2_devices'),
+        'resellers' => array('users', 'users_groups', 'users_packages'),
+        'bouquets' => array('bouquets'),
+        'categories' => array('streams_categories'),
+        'live' => array('streams', 'streams_servers', 'streams_options'),
+        'radio' => array('streams', 'streams_servers', 'streams_options'),
+        'movies' => array('streams', 'streams_servers', 'streams_options'),
+        'series' => array('streams', 'streams_servers', 'streams_options', 'streams_series', 'streams_episodes'),
+        'providers' => array('providers'),
+        'servers' => array('servers'),
+        'epg' => array('epg'),
+        'blocked' => array('blocked_ips', 'blocked_uas', 'blocked_isps', 'rtmp_ips'),
+        'tickets' => array('tickets', 'tickets_replies'),
+        'profiles' => array('profiles'),
+        'watch_folders' => array('watch_folders')
+    );
+    $rGroupMapLegacy = array(
+        'lines' => array('users'),
+        'mag_devices' => array('mag_devices'),
+        'enigma2_devices' => array('enigma2_devices'),
+        'resellers' => array('reg_users', 'member_groups', 'packages'),
+        'bouquets' => array('bouquets'),
+        'categories' => array('stream_categories'),
+        'live' => array('streams', 'streams_sys', 'streams_options'),
+        'radio' => array('streams', 'streams_sys', 'streams_options'),
+        'movies' => array('streams', 'streams_sys', 'streams_options'),
+        'series' => array('streams', 'streams_sys', 'streams_options', 'series', 'series_episodes'),
+        'providers' => array(),
+        'servers' => array('streaming_servers'),
+        'epg' => array('epg'),
+        'blocked' => array('blocked_ips', 'blocked_user_agents', 'isp_addon', 'rtmp_ips'),
+        'tickets' => array('tickets', 'tickets_replies'),
+        'profiles' => array('transcoding_profiles'),
+        'watch_folders' => array('watch_folders')
+    );
+    $rEffective = array();
+    foreach ($rWizardGroups as $rGroup) {
+        foreach (($rGroupMapXUI[$rGroup] ?? array()) as $rTable) {
+            if (!in_array($rTable, $rEffective)) {
+                $rEffective[] = $rTable;
+            }
+        }
+        foreach (($rGroupMapLegacy[$rGroup] ?? array()) as $rTable) {
+            if (!in_array($rTable, $rEffective)) {
+                $rEffective[] = $rTable;
+            }
+        }
+    }
+    $rMigrateOptions = array_merge($rEffective, $rMigrateOptions);
+    $rTypeMap = array('live' => array(1, 3), 'radio' => array(4), 'movies' => array(2), 'series' => array(5));
+    foreach ($rWizardGroups as $rGroup) {
+        if (isset($rTypeMap[$rGroup])) {
+            $rStreamTypes = array_merge($rStreamTypes, $rTypeMap[$rGroup]);
+        }
+    }
+    $rStreamTypes = array_values(array_unique($rStreamTypes));
+}
+$rStreamWhere = (count($rStreamTypes) > 0) ? ' WHERE `type` IN (' . implode(',', array_map('intval', $rStreamTypes)) . ')' : '';
+// JOIN variant for child tables (streams_servers/streams_options/episodes) so
+// they only import rows that belong to the selected stream types.
+$rStreamJoinWhere = '';
+if ($rWizardMode) {
+    $rStreamJoinWhere = ' INNER JOIN `streams` ON `streams`.`id` = `%TABLE%`.`stream_id`' . str_replace('`type`', '`streams`.`type`', $rStreamWhere);
+}
 
 file_put_contents(TMP_PATH . '.migration.pid', getmypid());
 file_put_contents(TMP_PATH . '.migration.status', 1);
@@ -16,6 +97,31 @@ if (!$odb->connected) {
     exit();
 }
 echo 'Connected to migration database.' . "\n";
+
+// ─── Server remap (wizard mode) ──────────────────────────────────
+// In a fresh-install import the local main server must be preserved: the
+// source main server maps onto it, load balancers get new IDs. Child tables
+// (streams_servers, lines.force_server_id, streams archive servers) remap
+// through $rServerMap; unmapped servers are skipped.
+$rServerMap = array();
+if ($rWizardMode) {
+    $odb->query('SELECT `id` FROM `servers` WHERE `is_main` = 1 ORDER BY `id` ASC LIMIT 1;');
+    if ($odb->num_rows() > 0) {
+        $rSourceMainId = intval($odb->get_row()['id']);
+        $db->query('SELECT `id` FROM `servers` WHERE `is_main` = 1 ORDER BY `id` ASC LIMIT 1;');
+        $rLocalMain = $db->get_row();
+        $rServerMap[$rSourceMainId] = ($rLocalMain ? intval($rLocalMain['id']) : 1);
+    }
+}
+
+function remapServerId($rServerId, &$rServerMap) {
+    $rServerId = intval($rServerId);
+    if ($rServerId == 0) {
+        return 0;
+    }
+    return intval($rServerMap[$rServerId] ?? 0);
+}
+
 $odb->query("SHOW TABLES LIKE 'access_codes';");
 if ($odb->num_rows() > 0) {
     $AdminAccesCode = '';
@@ -323,7 +429,8 @@ if ($odb->num_rows() > 0) {
         }
     }
     if (in_array('streams_episodes', $rMigrateOptions)) {
-        $odb->query('SELECT COUNT(*) AS `count` FROM `streams_episodes`;');
+        $rEpisodesJoin = ($rWizardMode) ? str_replace('%TABLE%', 'se', $rStreamJoinWhere) : '';
+        $odb->query('SELECT COUNT(*) AS `count` FROM `streams_episodes` se' . $rEpisodesJoin . ';');
         $rCount = $odb->get_row()['count'];
         if ($rCount > 0) {
             $db->query('TRUNCATE `streams_episodes`;');
@@ -338,7 +445,7 @@ if ($odb->num_rows() > 0) {
             }
             foreach ($rSteps as $rStep) {
                 try {
-                    $odb->query('SELECT * FROM `streams_episodes` LIMIT ' . $rStep . ', 1000;');
+                    $odb->query('SELECT se.* FROM `streams_episodes` se' . $rEpisodesJoin . ' ORDER BY se.`id` LIMIT ' . $rStep . ', 1000;');
                     $rResults = $odb->get_rows();
                     foreach ($rResults as $rResult) {
                         $rResult = verifyPostTable('streams_episodes', $rResult);
@@ -356,23 +463,61 @@ if ($odb->num_rows() > 0) {
         $odb->query('SELECT * FROM `servers` ORDER BY `id` ASC;');
         $rResults = $odb->get_rows();
         if (count($rResults) > 0) {
-            $rMain = false;
-            $db->query('TRUNCATE `servers`;');
-            echo 'Moving ' . number_format(count($rResults), 0) . ' servers.' . "\n";
-            foreach ($rResults as $rResult) {
-                try {
-                    $rResult = verifyPostTable('servers', $rResult);
-                    $rPrepare = prepareArray($rResult);
-                    $rQuery = 'INSERT INTO `servers`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
-                    $db->query($rQuery, ...$rPrepare['data']);
-                } catch (Exception $e) {
-                    echo 'Error: ' . $e . "\n";
+            if ($rWizardMode) {
+                // Wizard import: keep the local main server untouched, import
+                // load balancers with fresh IDs and remap through $rServerMap.
+                echo 'Importing load balancers (local main server preserved)...' . "\n";
+                $rImported = 0;
+                foreach ($rResults as $rResult) {
+                    try {
+                        if (intval($rResult['is_main']) == 1) {
+                            // Source main server → local main (mapped during init)
+                            continue;
+                        }
+                        $rSourceId = intval($rResult['id']);
+                        unset($rResult['id']);
+                        $rResult['is_main'] = 0;
+                        $rResult['parent_id'] = null;
+                        $rResult['http_broadcast_port'] = 80;
+                        $rResult['https_broadcast_port'] = 443;
+                        $rResult['rtmp_port'] = 8880;
+                        $rResult['total_services'] = 4;
+                        $rResult['http_ports_add'] = null;
+                        $rResult['https_ports_add'] = null;
+                        $rResult['status'] = -1;
+                        $rResult['last_check_ago'] = 0;
+                        $rResult['pid'] = null;
+                        $rResult = verifyPostTable('servers', $rResult);
+                        $rPrepare = prepareArray($rResult);
+                        $rQuery = 'INSERT INTO `servers`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
+                        if ($db->query($rQuery, ...$rPrepare['data'])) {
+                            $rServerMap[$rSourceId] = intval($db->last_insert_id());
+                            $rImported++;
+                        }
+                    } catch (Exception $e) {
+                        echo 'Error: ' . $e . "\n";
+                    }
+                }
+                echo 'Imported ' . number_format($rImported, 0) . ' load balancer(s).' . "\n";
+            } else {
+                $rMain = false;
+                $db->query('TRUNCATE `servers`;');
+                echo 'Moving ' . number_format(count($rResults), 0) . ' servers.' . "\n";
+                foreach ($rResults as $rResult) {
+                    try {
+                        $rResult = verifyPostTable('servers', $rResult);
+                        $rPrepare = prepareArray($rResult);
+                        $rQuery = 'INSERT INTO `servers`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
+                        $db->query($rQuery, ...$rPrepare['data']);
+                    } catch (Exception $e) {
+                        echo 'Error: ' . $e . "\n";
+                    }
                 }
             }
         }
     }
     if (in_array('streams', $rMigrateOptions)) {
-        $odb->query('SELECT COUNT(*) AS `count` FROM `streams`;');
+        $odb->query('SELECT COUNT(*) AS `count` FROM `streams`' . $rStreamWhere . ';');
         $rCount = $odb->get_row()['count'];
         if ($rCount > 0) {
             $db->query('TRUNCATE `streams`;');
@@ -387,9 +532,16 @@ if ($odb->num_rows() > 0) {
             }
             foreach ($rSteps as $rStep) {
                 try {
-                    $odb->query('SELECT * FROM `streams` LIMIT ' . $rStep . ', 1000;');
+                    $odb->query('SELECT * FROM `streams`' . $rStreamWhere . ' ORDER BY `id` LIMIT ' . $rStep . ', 1000;');
                     $rResults = $odb->get_rows();
                     foreach ($rResults as $rResult) {
+                        if ($rWizardMode) {
+                            foreach (array('tv_archive_server_id', 'vframes_server_id') as $rServerField) {
+                                if (isset($rResult[$rServerField]) && intval($rResult[$rServerField]) > 0) {
+                                    $rResult[$rServerField] = remapServerId($rResult[$rServerField], $rServerMap);
+                                }
+                            }
+                        }
                         $rResult = verifyPostTable('streams', $rResult);
                         $rPrepare = prepareArray($rResult);
                         $rQuery = 'INSERT INTO `streams`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
@@ -402,7 +554,8 @@ if ($odb->num_rows() > 0) {
         }
     }
     if (in_array('streams_options', $rMigrateOptions)) {
-        $odb->query('SELECT COUNT(*) AS `count` FROM `streams_options`;');
+        $rOptionsJoin = ($rWizardMode) ? str_replace('%TABLE%', 'so', $rStreamJoinWhere) : '';
+        $odb->query('SELECT COUNT(*) AS `count` FROM `streams_options` so' . $rOptionsJoin . ';');
         $rCount = $odb->get_row()['count'];
         if ($rCount > 0) {
             $db->query('TRUNCATE `streams_options`;');
@@ -417,7 +570,7 @@ if ($odb->num_rows() > 0) {
             }
             foreach ($rSteps as $rStep) {
                 try {
-                    $odb->query('SELECT * FROM `streams_options` LIMIT ' . $rStep . ', 1000;');
+                    $odb->query('SELECT so.* FROM `streams_options` so' . $rOptionsJoin . ' ORDER BY so.`id` LIMIT ' . $rStep . ', 1000;');
                     $rResults = $odb->get_rows();
                     foreach ($rResults as $rResult) {
                         $rResult = verifyPostTable('streams_options', $rResult);
@@ -432,7 +585,8 @@ if ($odb->num_rows() > 0) {
         }
     }
     if (in_array('streams_servers', $rMigrateOptions)) {
-        $odb->query('SELECT COUNT(*) AS `count` FROM `streams_servers`;');
+        $rServersJoin = ($rWizardMode) ? str_replace('%TABLE%', 'ss', $rStreamJoinWhere) : '';
+        $odb->query('SELECT COUNT(*) AS `count` FROM `streams_servers` ss' . $rServersJoin . ';');
         $rCount = $odb->get_row()['count'];
         if ($rCount > 0) {
             $db->query('TRUNCATE `streams_servers`;');
@@ -447,9 +601,17 @@ if ($odb->num_rows() > 0) {
             }
             foreach ($rSteps as $rStep) {
                 try {
-                    $odb->query('SELECT * FROM `streams_servers` LIMIT ' . $rStep . ', 1000;');
+                    $odb->query('SELECT ss.* FROM `streams_servers` ss' . $rServersJoin . ' ORDER BY ss.`server_stream_id` LIMIT ' . $rStep . ', 1000;');
                     $rResults = $odb->get_rows();
                     foreach ($rResults as $rResult) {
+                        if ($rWizardMode) {
+                            $rMappedServer = remapServerId($rResult['server_id'], $rServerMap);
+                            if ($rMappedServer == 0) {
+                                continue;
+                            }
+                            $rResult['server_id'] = $rMappedServer;
+                            $rResult['parent_id'] = (intval($rResult['parent_id']) > 0) ? remapServerId($rResult['parent_id'], $rServerMap) : null;
+                        }
                         $rResult['stream_status'] = 0;
                         $rResult['stream_started'] = null;
                         $rResult['monitor_pid'] = null;
@@ -576,11 +738,8 @@ if ($odb->num_rows() > 0) {
                     $odb->query('SELECT * FROM `lines` LIMIT ' . $rStep . ', 1000;');
                     $rResults = $odb->get_rows();
                     foreach ($rResults as $rResult) {
-                        $rResult['stream_status'] = 0;
-                        $rResult['stream_started'] = null;
-                        $rResult['monitor_pid'] = null;
-                        if ($rResult['pid'] < 0) {
-                            $rResult['pid'] = null;
+                        if ($rWizardMode && isset($rResult['force_server_id']) && intval($rResult['force_server_id']) > 0) {
+                            $rResult['force_server_id'] = remapServerId($rResult['force_server_id'], $rServerMap);
                         }
                         $rResult = verifyPostTable('lines', $rResult);
                         $rPrepare = prepareArray($rResult);
@@ -1094,7 +1253,8 @@ if ($odb->num_rows() > 0) {
         }
     }
     if (in_array('series_episodes', $rMigrateOptions)) {
-        $odb->query('SELECT COUNT(*) AS `count` FROM `series_episodes`;');
+        $rLegacyEpisodesJoin = ($rWizardMode) ? str_replace('%TABLE%', 'se', $rStreamJoinWhere) : '';
+        $odb->query('SELECT COUNT(*) AS `count` FROM `series_episodes` se' . $rLegacyEpisodesJoin . ';');
         $rCount = $odb->get_row()['count'];
         if ($rCount > 0) {
             $db->query('TRUNCATE `streams_episodes`;');
@@ -1110,7 +1270,7 @@ if ($odb->num_rows() > 0) {
 
             foreach ($rSteps as $rStep) {
                 try {
-                    $odb->query('SELECT * FROM `series_episodes` LIMIT ' . $rStep . ', 1000;');
+                    $odb->query('SELECT se.* FROM `series_episodes` se' . $rLegacyEpisodesJoin . ' ORDER BY se.`id` LIMIT ' . $rStep . ', 1000;');
                     $rResults = $odb->get_rows();
                     foreach ($rResults as $rResult) {
                         $rResult['episode_num'] = $rResult['sort'];
@@ -1129,31 +1289,68 @@ if ($odb->num_rows() > 0) {
         $odb->query('SELECT * FROM `streaming_servers`;');
         $rResults = $odb->get_rows();
         if (count($rResults) > 0) {
-            $rMain = false;
-            $db->query('TRUNCATE `servers`;');
-            echo 'Moving ' . number_format(count($rResults), 0) . ' servers.' . "\n";
-            foreach ($rResults as $rResult) {
-                try {
-                    $rResult['server_type'] = 0;
-                    $rResult['parent_id'] = null;
-                    $rResult['http_broadcast_port'] = 80;
-                    $rResult['https_broadcast_port'] = 443;
-                    $rResult['rtmp_port'] = 8880;
-                    $rResult['total_services'] = 4;
-                    $rResult['http_ports_add'] = null;
-                    $rResult['https_ports_add'] = null;
-                    if ($rResult['can_delete'] == 0 && !$rMain) {
-                        $rResult['is_main'] = 1;
-                        $rMain = true;
-                    } else {
+            if ($rWizardMode) {
+                echo 'Importing load balancers (local main server preserved)...' . "\n";
+                $rImported = 0;
+                foreach ($rResults as $rResult) {
+                    try {
+                        if (intval($rResult['can_delete']) == 0) {
+                            // Source main server → local main (mapped during init)
+                            continue;
+                        }
+                        $rSourceId = intval($rResult['id']);
+                        unset($rResult['id']);
+                        $rResult['server_type'] = 1;
+                        $rResult['parent_id'] = null;
+                        $rResult['http_broadcast_port'] = 80;
+                        $rResult['https_broadcast_port'] = 443;
+                        $rResult['rtmp_port'] = 8880;
+                        $rResult['total_services'] = 4;
+                        $rResult['http_ports_add'] = null;
+                        $rResult['https_ports_add'] = null;
                         $rResult['is_main'] = 0;
+                        $rResult['status'] = -1;
+                        $rResult['last_check_ago'] = 0;
+                        $rResult['pid'] = null;
+                        $rResult = verifyPostTable('servers', $rResult);
+                        $rPrepare = prepareArray($rResult);
+                        $rQuery = 'INSERT INTO `servers`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
+                        if ($db->query($rQuery, ...$rPrepare['data'])) {
+                            $rServerMap[$rSourceId] = intval($db->last_insert_id());
+                            $rImported++;
+                        }
+                    } catch (Exception $e) {
+                        echo 'Error: ' . $e . "\n";
                     }
-                    $rResult = verifyPostTable('servers', $rResult);
-                    $rPrepare = prepareArray($rResult);
-                    $rQuery = 'INSERT INTO `servers`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
-                    $db->query($rQuery, ...$rPrepare['data']);
-                } catch (Exception $e) {
-                    echo 'Error: ' . $e . "\n";
+                }
+                echo 'Imported ' . number_format($rImported, 0) . ' load balancer(s).' . "\n";
+            } else {
+                $rMain = false;
+                $db->query('TRUNCATE `servers`;');
+                echo 'Moving ' . number_format(count($rResults), 0) . ' servers.' . "\n";
+                foreach ($rResults as $rResult) {
+                    try {
+                        $rResult['server_type'] = 0;
+                        $rResult['parent_id'] = null;
+                        $rResult['http_broadcast_port'] = 80;
+                        $rResult['https_broadcast_port'] = 443;
+                        $rResult['rtmp_port'] = 8880;
+                        $rResult['total_services'] = 4;
+                        $rResult['http_ports_add'] = null;
+                        $rResult['https_ports_add'] = null;
+                        if ($rResult['can_delete'] == 0 && !$rMain) {
+                            $rResult['is_main'] = 1;
+                            $rMain = true;
+                        } else {
+                            $rResult['is_main'] = 0;
+                        }
+                        $rResult = verifyPostTable('servers', $rResult);
+                        $rPrepare = prepareArray($rResult);
+                        $rQuery = 'INSERT INTO `servers`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
+                        $db->query($rQuery, ...$rPrepare['data']);
+                    } catch (Exception $e) {
+                        echo 'Error: ' . $e . "\n";
+                    }
                 }
             }
         }
@@ -1162,38 +1359,75 @@ if ($odb->num_rows() > 0) {
         $odb->query('SELECT * FROM `servers` ORDER BY `id` ASC;');
         $rResults = $odb->get_rows();
         if (count($rResults) > 0) {
-            $rMain = false;
-            $db->query('TRUNCATE `servers`;');
-            echo 'Moving ' . number_format(count($rResults), 0) . ' servers.' . "\n";
-            foreach ($rResults as $rResult) {
-                try {
-                    $rResult['server_type'] = 0;
-                    $rResult['parent_id'] = null;
-                    $rResult['http_broadcast_port'] = 80;
-                    $rResult['https_broadcast_port'] = 443;
-                    $rResult['rtmp_port'] = 8880;
-                    $rResult['total_services'] = 4;
-                    $rResult['http_ports_add'] = null;
-                    $rResult['https_ports_add'] = null;
-                    if (!$rMain) {
-                        $rResult['is_main'] = 1;
-                        $rMain = true;
-                    } else {
+            if ($rWizardMode) {
+                echo 'Importing load balancers (local main server preserved)...' . "\n";
+                $rImported = 0;
+                foreach ($rResults as $rResult) {
+                    try {
+                        if (intval($rResult['is_main']) == 1) {
+                            // Source main server → local main (mapped during init)
+                            continue;
+                        }
+                        $rSourceId = intval($rResult['id']);
+                        unset($rResult['id']);
+                        $rResult['server_type'] = 1;
+                        $rResult['parent_id'] = null;
+                        $rResult['http_broadcast_port'] = 80;
+                        $rResult['https_broadcast_port'] = 443;
+                        $rResult['rtmp_port'] = 8880;
+                        $rResult['total_services'] = 4;
+                        $rResult['http_ports_add'] = null;
+                        $rResult['https_ports_add'] = null;
                         $rResult['is_main'] = 0;
+                        $rResult['status'] = -1;
+                        $rResult['last_check_ago'] = 0;
+                        $rResult['pid'] = null;
+                        $rResult = verifyPostTable('servers', $rResult);
+                        $rPrepare = prepareArray($rResult);
+                        $rQuery = 'INSERT INTO `servers`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
+                        if ($db->query($rQuery, ...$rPrepare['data'])) {
+                            $rServerMap[$rSourceId] = intval($db->last_insert_id());
+                            $rImported++;
+                        }
+                    } catch (Exception $e) {
+                        echo 'Error: ' . $e . "\n";
                     }
-                    $rResult = verifyPostTable('servers', $rResult);
-                    $rPrepare = prepareArray($rResult);
-                    $rQuery = 'INSERT INTO `servers`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
-                    $db->query($rQuery, ...$rPrepare['data']);
-                } catch (Exception $e) {
-                    echo 'Error: ' . $e . "\n";
+                }
+                echo 'Imported ' . number_format($rImported, 0) . ' load balancer(s).' . "\n";
+            } else {
+                $rMain = false;
+                $db->query('TRUNCATE `servers`;');
+                echo 'Moving ' . number_format(count($rResults), 0) . ' servers.' . "\n";
+                foreach ($rResults as $rResult) {
+                    try {
+                        $rResult['server_type'] = 0;
+                        $rResult['parent_id'] = null;
+                        $rResult['http_broadcast_port'] = 80;
+                        $rResult['https_broadcast_port'] = 443;
+                        $rResult['rtmp_port'] = 8880;
+                        $rResult['total_services'] = 4;
+                        $rResult['http_ports_add'] = null;
+                        $rResult['https_ports_add'] = null;
+                        if (!$rMain) {
+                            $rResult['is_main'] = 1;
+                            $rMain = true;
+                        } else {
+                            $rResult['is_main'] = 0;
+                        }
+                        $rResult = verifyPostTable('servers', $rResult);
+                        $rPrepare = prepareArray($rResult);
+                        $rQuery = 'INSERT INTO `servers`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
+                        $db->query($rQuery, ...$rPrepare['data']);
+                    } catch (Exception $e) {
+                        echo 'Error: ' . $e . "\n";
+                    }
                 }
             }
         }
     }
     $rCreatedOptions = array();
     if (in_array('streams', $rMigrateOptions)) {
-        $odb->query('SELECT COUNT(*) AS `count` FROM `streams`;');
+        $odb->query('SELECT COUNT(*) AS `count` FROM `streams`' . $rStreamWhere . ';');
         $rCount = $odb->get_row()['count'];
         if ($rCount > 0) {
             $db->query('TRUNCATE `streams`;');
@@ -1209,7 +1443,7 @@ if ($odb->num_rows() > 0) {
 
             foreach ($rSteps as $rStep) {
                 try {
-                    $odb->query('SELECT * FROM `streams` LIMIT ' . $rStep . ', 1000;');
+                    $odb->query('SELECT * FROM `streams`' . $rStreamWhere . ' ORDER BY `id` LIMIT ' . $rStep . ', 1000;');
                     $rResults = $odb->get_rows();
                     foreach ($rResults as $rResult) {
                         try {
@@ -1223,6 +1457,13 @@ if ($odb->num_rows() > 0) {
                             if (!$rResult['target_container']) {
                             } else {
                                 list($rResult['target_container']) = json_decode($rResult['target_container'], true);
+                            }
+                            if ($rWizardMode) {
+                                foreach (array('tv_archive_server_id', 'vframes_server_id') as $rServerField) {
+                                    if (isset($rResult[$rServerField]) && intval($rResult[$rServerField]) > 0) {
+                                        $rResult[$rServerField] = remapServerId($rResult[$rServerField], $rServerMap);
+                                    }
+                                }
                             }
                             $rCreatedOptions[$rResult['id']] = $rResult['cchannel_rsources'];
                             $rResult = verifyPostTable('streams', $rResult);
@@ -1240,7 +1481,8 @@ if ($odb->num_rows() > 0) {
         }
     }
     if (in_array('streams_options', $rMigrateOptions)) {
-        $odb->query('SELECT COUNT(*) AS `count` FROM `streams_options`;');
+        $rLegacyOptionsJoin = ($rWizardMode) ? str_replace('%TABLE%', 'so', $rStreamJoinWhere) : '';
+        $odb->query('SELECT COUNT(*) AS `count` FROM `streams_options` so' . $rLegacyOptionsJoin . ';');
         $rCount = $odb->get_row()['count'];
         if ($rCount > 0) {
             $db->query('TRUNCATE `streams_options`;');
@@ -1256,7 +1498,7 @@ if ($odb->num_rows() > 0) {
 
             foreach ($rSteps as $rStep) {
                 try {
-                    $odb->query('SELECT * FROM `streams_options` LIMIT ' . $rStep . ', 1000;');
+                    $odb->query('SELECT so.* FROM `streams_options` so' . $rLegacyOptionsJoin . ' ORDER BY so.`id` LIMIT ' . $rStep . ', 1000;');
                     $rResults = $odb->get_rows();
                     foreach ($rResults as $rResult) {
                         $rResult = verifyPostTable('streams_options', $rResult);
@@ -1271,7 +1513,8 @@ if ($odb->num_rows() > 0) {
         }
     }
     if (in_array('streams_sys', $rMigrateOptions)) {
-        $odb->query('SELECT COUNT(*) AS `count` FROM `streams_sys`;');
+        $rSysJoin = ($rWizardMode) ? str_replace('%TABLE%', 'ss', $rStreamJoinWhere) : '';
+        $odb->query('SELECT COUNT(*) AS `count` FROM `streams_sys` ss' . $rSysJoin . ';');
         $rCount = $odb->get_row()['count'];
         if ($rCount > 0) {
             $db->query('TRUNCATE `streams_servers`;');
@@ -1287,11 +1530,19 @@ if ($odb->num_rows() > 0) {
 
             foreach ($rSteps as $rStep) {
                 try {
-                    $odb->query('SELECT * FROM `streams_sys` LIMIT ' . $rStep . ', 1000;');
+                    $odb->query('SELECT ss.* FROM `streams_sys` ss' . $rSysJoin . ' ORDER BY ss.`server_stream_id` LIMIT ' . $rStep . ', 1000;');
                     $rResults = $odb->get_rows();
                     if (0 >= count($rResults)) {
                     } else {
                         foreach ($rResults as $rResult) {
+                            if ($rWizardMode) {
+                                $rMappedServer = remapServerId($rResult['server_id'], $rServerMap);
+                                if ($rMappedServer == 0) {
+                                    continue;
+                                }
+                                $rResult['server_id'] = $rMappedServer;
+                                $rResult['parent_id'] = (intval($rResult['parent_id']) > 0) ? remapServerId($rResult['parent_id'], $rServerMap) : null;
+                            }
                             if ($rResult['parent_id'] && $rResult['parent_id'] != 0) {
                             } else {
                                 $rResult['parent_id'] = null;
@@ -1320,7 +1571,8 @@ if ($odb->num_rows() > 0) {
         }
     }
     if (in_array('stream_servers', $rMigrateOptions)) {
-        $odb->query('SELECT COUNT(*) AS `count` FROM `stream_servers`;');
+        $rStreamServersJoin = ($rWizardMode) ? str_replace('%TABLE%', 'ss', $rStreamJoinWhere) : '';
+        $odb->query('SELECT COUNT(*) AS `count` FROM `stream_servers` ss' . $rStreamServersJoin . ';');
         $rCount = $odb->get_row()['count'];
         if ($rCount > 0) {
             $db->query('TRUNCATE `streams_servers`;');
@@ -1336,11 +1588,19 @@ if ($odb->num_rows() > 0) {
 
             foreach ($rSteps as $rStep) {
                 try {
-                    $odb->query('SELECT * FROM `stream_servers` LIMIT ' . $rStep . ', 1000;');
+                    $odb->query('SELECT ss.* FROM `stream_servers` ss' . $rStreamServersJoin . ' ORDER BY ss.`id` LIMIT ' . $rStep . ', 1000;');
                     $rResults = $odb->get_rows();
                     if (0 >= count($rResults)) {
                     } else {
                         foreach ($rResults as $rResult) {
+                            if ($rWizardMode) {
+                                $rMappedServer = remapServerId($rResult['server_id'], $rServerMap);
+                                if ($rMappedServer == 0) {
+                                    continue;
+                                }
+                                $rResult['server_id'] = $rMappedServer;
+                                $rResult['parent_id'] = (intval($rResult['parent_id']) > 0) ? remapServerId($rResult['parent_id'], $rServerMap) : null;
+                            }
                             if ($rResult['parent_id'] && $rResult['parent_id'] != 0) {
                             } else {
                                 $rResult['parent_id'] = null;
@@ -1513,6 +1773,9 @@ if ($odb->num_rows() > 0) {
                         if (!isset($rResult['output'])) {
                         } else {
                             $rResult['allowed_outputs'] = $rResult['output'];
+                        }
+                        if ($rWizardMode && isset($rResult['force_server_id']) && intval($rResult['force_server_id']) > 0) {
+                            $rResult['force_server_id'] = remapServerId($rResult['force_server_id'], $rServerMap);
                         }
                         $rResult['bouquet'] = '[' . implode(',', array_map('intval', json_decode($rResult['bouquet'], true))) . ']';
                         $rResult = verifyPostTable('lines', $rResult);
