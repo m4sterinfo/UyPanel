@@ -186,6 +186,7 @@ if (!isset(RequestManager::getAll()['update'])):
         $rGroups = array();
         if ($rIsXUI) {
             $rGroupDefs = array(
+                'access_codes' => array('Access Codes (Panel Login)', 'SELECT COUNT(*) AS `count` FROM `access_codes`;'),
                 'lines' => array('Lines (Clients)', 'SELECT COUNT(*) AS `count` FROM `lines`;'),
                 'resellers' => array('Users & Resellers', 'SELECT COUNT(*) AS `count` FROM `users`;'),
                 'bouquets' => array('Bouquets', 'SELECT COUNT(*) AS `count` FROM `bouquets`;'),

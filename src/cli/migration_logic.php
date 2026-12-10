@@ -21,6 +21,7 @@ $rWizardMode = (count($rWizardGroups) > 0);
 $rStreamTypes = array();
 if ($rWizardMode) {
     $rGroupMapXUI = array(
+        'access_codes' => array('access_codes'),
         'lines' => array('lines'),
         'mag_devices' => array('mag_devices'),
         'enigma2_devices' => array('enigma2_devices'),
@@ -40,6 +41,7 @@ if ($rWizardMode) {
         'watch_folders' => array('watch_folders')
     );
     $rGroupMapLegacy = array(
+        'access_codes' => array(),
         'lines' => array('users'),
         'mag_devices' => array('mag_devices'),
         'enigma2_devices' => array('enigma2_devices'),
