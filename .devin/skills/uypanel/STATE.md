@@ -23,6 +23,16 @@
 
 **Lección para el wizard**: al añadir tablas nuevas al flujo de migración, recordar AMBOS lados — el checklist (setup.php `$rGroupDefs`) y el mapa (migration_logic `$rGroupMap*`). El grupo solo se muestra si count > 0 en la BD `uypanel_migrate`.
 
+**Cierre de la sesión (migración full en el clon)**: la migración full accidental (remedio) **completó limpia** ("Migration has been completed!", status=2): 1.976 users (incl. qa_admin), 236.095 streams, 234.668 streams_servers, 47.928 lines, 5 access codes, 18 servers, 31 watch folders. Ambos URLs admin (fk9BQ46WZ1c71HVo y x9access9x) responden 302 → login. El bloque de servers **preserva el main local incluso en la ruta full** (líneas 1313/1344: `is_main=0` a los importados, main local conservado) — verificado: `servers.server_ip` = 178.104.8.224 tras la migración.
+
+**Gotchas nuevos (2026-12-10)**:
+- **`Admin acces code:` del log imprime el ÚLTIMO code type-0 iterado** (x9access9x, id 18), no el "principal" — la variable `$AdminAccesCode` se sobreescribe en el loop. Los 3 codes admin quedan en la BD igualmente; cualquiera de sus URLs funciona.
+- **El proceso migrate se ve como `UyPanel[Console]` en ps** (cli_set_process_title) — grepear `"console.php migrate"` solo encuentra los wrappers bash/sudo. Buscar `UyPanel\[Console\]`.
+- **Lanzar `console.php migrate` a mano por SSH**: el options file debe ser JSON válido. `printf '["access_codes"]'` a través de `ssh '...'` pierde las comillas → `[access_codes]` → json_decode null → count 0 → **fallback a migración FULL** ($rXUITableList). Usar comillas escapadas dobles, heredoc o base64.
+- **Dotfiles `.migration.*`/`.remote_import.*` borrados en caliente** (~02:48, causa no determinada; patrón consistente con unlink desde proceso no-root: el `.migration.log` root-owned sobrevivió por el sticky bit de tmpfs 1777). La migración no se afectó, pero sin `.migration.pid` la UI no puede matar el proceso y un trigger nuevo lanzaría una migración CONCURRENTE → recrear a mano: `printf "PID" > tmp/.migration.pid; printf "1" > tmp/.migration.status; chown uypanel:uypanel ambos`.
+- **QA admin en el clon**: `qa_admin` (id 3996, grupo 1 Administrators, password qa_password) creado vía script PHP efímero con el bootstrap del panel (`UyPanel_Bootstrap::boot(CONTEXT_CLI)` + `includes/admin.php` → verifyPostTable + cryptPassword + prepareArray — mismo camino que setup.php). Login verificado por HTTP. **El POST de login requiere el campo `login`** (el botón submit) — sin él la página solo re-renderiza sin error.
+- **Probar URLs con GET, no HEAD** (nginx responde 200 vacío a métodos ≠ GET/POST antes de llegar a PHP) — re-aplicado en la verificación externa del code admin.
+
 ## 🆕 2026-12-10 — Fix: resellers no veían los packages del admin (release 2.0.11)
 
 **Reporte del usuario**: panel clonado en server nuevo (204.168.220.115, Debian 13, 2.0.10) — los resellers no veían NINGÚN package al agregar una línea (dropdown vacío), aunque el admin los había creado y asignado a los grupos.

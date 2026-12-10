@@ -139,6 +139,19 @@ journalctl -u uypanel -f
   - El usuario del panel NO tiene CREATE DATABASE global → limpiar `uypanel_migrate`
     con DROP TABLE (no DROP DATABASE). El instalador ya la crea.
   - `opcache.validate_timestamps` default → desplegar PHP a prod = copiar ficheros, sin restart.
+- **Gotchas operativos (2.0.12, ver STATE.md)**:
+  - El log imprime `Admin acces code:` con el ÚLTIMO code type-0 iterado (no el
+    "principal") — todos los codes admin quedan en la BD y sus URLs funcionan.
+  - El proceso migrate aparece como `UyPanel[Console]` en ps (process title) —
+    grepear eso, no `console.php migrate` (solo matchea los wrappers bash/sudo).
+  - Lanzar `migrate` a mano por SSH: `.migration.options` debe ser JSON válido —
+    `printf '["x"]'` a través de `ssh '...'` pierde las comillas → JSON inválido →
+    fallback a migración FULL. Usar comillas dobles escapadas, heredoc o base64.
+  - Si los dotfiles `.migration.*` desaparecen en caliente, recrear `.migration.pid`
+    (PID vivo) + `.migration.status` (1) con owner uypanel: sin pid, un trigger de la
+    UI no puede matar el proceso y lanzaría una migración CONCURRENTE.
+  - El bloque de servers preserva el main local también en la ruta full (no wizard):
+    los importados entran con `is_main=0` y el main local se conserva.
 
 ## Entorno de producción (servidor actual)
 
