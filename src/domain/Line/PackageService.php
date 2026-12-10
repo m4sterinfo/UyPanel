@@ -28,6 +28,10 @@ class PackageService {
 			}
 		}
 
+		if (empty($rArray['is_trial']) && empty($rArray['is_official']) && empty($rArray['is_addon'])) {
+			return array('status' => STATUS_INVALID_TYPE, 'data' => $rData);
+		}
+
 		$rArray['groups'] = '[' . implode(',', array_map('intval', json_decode($rData['groups_selected'], true))) . ']';
 		$rArray['bouquets'] = sortArrayByArray(array_values(json_decode($rData['bouquets_selected'], true)), array_keys(BouquetService::getOrder()));
 		$rArray['bouquets'] = '[' . implode(',', array_map('intval', $rArray['bouquets'])) . ']';

@@ -1,7 +1,30 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-09 (asistente de importación remota por SSH — release pendiente 2.0.11).
+> cada cambio significativo. Última actualización: 2026-12-10 (fix packages invisibles para resellers — release 2.0.11).
+
+## 🆕 2026-12-10 — Fix: resellers no veían los packages del admin (release 2.0.11)
+
+**Reporte del usuario**: panel clonado en server nuevo (204.168.220.115, Debian 13, 2.0.10) — los resellers no veían NINGÚN package al agregar una línea (dropdown vacío), aunque el admin los había creado y asignado a los grupos.
+
+**Causa raíz** (confirmada en el server del usuario vía SSH + reproducción en navegador):
+- Los 2 packages tenían `is_trial=0` **Y** `is_official=0` (los switches "Enabled" del formulario apagados; el admin cargó créditos/duración pero no activó el tipo).
+- El formulario de package deja Trial y Standard **desmarcados por defecto** → el panel permitía guardar un package "sin tipo".
+- Ese package **otorga el permiso `create_line`** (`getGroupPermissions` cuenta cualquier `is_line=1`) → el reseller SÍ abre Add Line, pero el dropdown filtra `is_trial && trial || is_official && !trial` → **lista vacía, sin aviso en ningún lado**. El admin lo veía normal en su listado (puntos Trial/Official en gris, fácil de pasar por alto).
+- Los grupos SÍ estaban bien asignados (`groups=[2,3]`) — no era un problema de asignación.
+
+**Fixes en código** (5 ficheros):
+- `src/domain/Line/PackageService.php`: validación al guardar — package sin `is_trial` ni `is_official` (y no addon) → `STATUS_INVALID_TYPE` (constante ya existía, 39). Aplica a UI y REST API.
+- `src/public/Views/admin/post.php`: mensaje de error claro en el formulario: "The package needs at least one type enabled: Trial or Standard...".
+- `src/public/Views/admin/packages.php`: badge rojo "disabled" con tooltip en el listado para packages sin tipo (visibles para el admin).
+- `src/domain/User/GroupService.php::deleteById()`: **bug de precedencia real** — `if ($rKey = array_search(...) !== false)` asignaba `true` a $rKey y hacía `unset($groups[1])` (borraba el índice 1, NO el grupo indicado) → al borrar un grupo podía quitar de los packages el grupo EQUIVOCADO (p. ej. `groups=[3,2]`, borrar 3 → quedaba `[3]` perdiendo el 2). Corregido con búsqueda normalizada + unset del key correcto + guard `is_array` para groups NULL.
+- `src/includes/admin.php::getPackages()`: guard contra `groups` NULL/inválido (json_decode → null → TypeError fatal de PHP 8 en in_array) — un package con groups NULL rompía TODO el dropdown del reseller.
+
+**Validación**: `php -l` en los 5 ficheros + test CLI (4 casos: inválido→39, válido→SUCCESS+insert, getPackages con groups NULL sin fatal, deleteById `[5,2]`→borrar 5→`[2]`) — todos PASS. Registros QA borrados.
+
+**Remedio inmediato en el server del usuario** (204.168.220.115): `UPDATE users_packages SET is_official=1 WHERE id=1` ("1 Mes 3 conex": 1 crédito/1 mes) y `SET is_trial=1 WHERE id=2` ("Demo dia": 1 día). Verificado en navegador: reseller (grupo 2) ve "1 Mes 3 conex" en Add Line y "Demo dia" en el modo trial. Usuario QA `qa_fix_test` borrado tras la prueba.
+
+**Nota**: el server del usuario corre 2.0.10; el fix de código llega con 2.0.11 (junto con el asistente de migración SSH). Este server (198.27.81.133, 2.0.9) recibió los 5 ficheros corregidos copiados a mano (opcache revalida solo).
 
 ## 🆕 2026-12-09 — Asistente de importación desde servidor antiguo por SSH (primer arranque)
 

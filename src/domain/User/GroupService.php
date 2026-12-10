@@ -127,7 +127,14 @@ class GroupService {
 		foreach ($db->get_rows() as $rRow) {
 			$rRow['groups'] = json_decode($rRow['groups'], true);
 
-			if ($rKey = array_search($rID, $rRow['groups']) !== false) {
+			if (!is_array($rRow['groups'])) {
+				$rRow['groups'] = array();
+			}
+
+			$rKey = array_search(intval($rID), array_map('intval', $rRow['groups']));
+
+			if ($rKey === false) {
+			} else {
 				unset($rRow['groups'][$rKey]);
 			}
 

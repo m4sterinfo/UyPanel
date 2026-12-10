@@ -197,6 +197,9 @@ if (1 < $rICount) { ?>
 							case "STATUS_INVALID_NAME":
 								showError("This package name is already in use. Please use another.");
 								break;
+							case "STATUS_INVALID_TYPE":
+								showError("The package needs at least one type enabled: Trial or Standard. Resellers cannot see packages with both types disabled.");
+								break;
 							default:
 								showError("An error occured while processing your request.");
 								break;

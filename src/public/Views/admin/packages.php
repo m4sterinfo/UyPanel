@@ -54,7 +54,7 @@
 									<?php if (!$rPackage['is_addon']): ?>
 										<tr id="package-<?php echo $rPackage['id']; ?>">
 											<td class="text-center"><?php echo $rPackage['id']; ?></td>
-											<td><?php echo $rPackage['package_name']; ?></td>
+											<td><?php echo $rPackage['package_name']; ?><?php if (!$rPackage['is_trial'] && !$rPackage['is_official']): ?> <span class="badge badge-danger" data-toggle="tooltip" data-placement="top" title="This package has no type enabled (Trial or Standard). Resellers will NOT see it in the package list.">disabled</span><?php endif; ?></td>
 											<td class="text-center">
 												<?php if ($rPackage['is_trial']): ?>
 													<i class='text-success mdi mdi-circle'></i>

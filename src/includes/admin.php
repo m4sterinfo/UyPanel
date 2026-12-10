@@ -2230,7 +2230,13 @@ function getPackages($rGroup = null, $rType = null) {
 	if (0 >= $db->num_rows()) {
 	} else {
 		foreach ($db->get_rows() as $rRow) {
-			if (isset($rGroup) && !in_array(intval($rGroup), json_decode($rRow['groups'], true))) {
+			$rGroups = json_decode($rRow['groups'] ?? '[]', true);
+
+			if (!is_array($rGroups)) {
+				$rGroups = array();
+			}
+
+			if (isset($rGroup) && !in_array(intval($rGroup), $rGroups)) {
 			} else {
 				if ($rType && !$rRow['is_' . $rType]) {
 				} else {
