@@ -1,7 +1,27 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-10 (fix packages invisibles para resellers — release 2.0.11).
+> cada cambio significativo. Última actualización: 2026-12-10 (fix access codes en el wizard de migración — release 2.0.12).
+
+## 🆕 2026-12-10 — Fix: access codes no se migraban con el asistente SSH (release 2.0.12)
+
+**Reporte del usuario**: clonó el repo en un server nuevo (178.104.8.224, payload 2.0.11), corrió el wizard SSH (XUI.ONE, BD `xui`, 66 tablas/622 MB) e importó todo — pero el panel abrió con el código aleatorio de la instalación (`wVKVqyga`) en vez de los codes del panel viejo.
+
+**Causa raíz**: el checklist por grupos del wizard (2.0.11) no ofrecía `access_codes` — ni en `$rGroupDefs` (setup.php) ni en `$rGroupMapXUI`/`$rGroupMapLegacy` (migration_logic.php). En modo wizard las opciones son `group:*` → expandidas a tablas; sin grupo, `access_codes` nunca entraba en `$rMigrateOptions` y el bloque de migración de codes (`if (in_array('access_codes', ...))`) no se ejecutaba. La ruta legacy (checklist por tabla) sí lo tenía — regresión del wizard.
+
+**Fix** (3 ficheros, commit `71e63b2e`, release 2.0.12):
+- `src/public/Views/admin/setup.php`: grupo `'access_codes' => array('Access Codes (Panel Login)', ...)` al inicio de `$rGroupDefs` (aparece marcado por defecto cuando la BD migrate tiene codes; en fuentes legacy XC-VM la tabla no existe → count 0 → no se muestra).
+- `src/cli/migration_logic.php`: `'access_codes' => array('access_codes')` en `$rGroupMapXUI`; `'access_codes' => array()` en `$rGroupMapLegacy`.
+- `src/core/Config/AppConfig.php`: bump 2.0.12.
+
+**Despliegue**:
+- GitHub: release 2.0.12 publicado (UyPanel.zip + update.tar.gz + LB payloads + hashes.md5, verificados con `md5sum -c`); delta auditado (3 ficheros, versión interna 2.0.12). Changelog.json actualizado en UyPanel_Update.
+- Prod (198.27.81.133): los 3 ficheros copiados a mano (2.0.11 → 2.0.12), permisos 644 uypanel:uypanel.
+- Server clonado (178.104.8.224): hotfix de los 3 ficheros + migración de access codes ejecutada. **Gotcha de quoting SSH**: `printf '["access_codes"]'` a través de `ssh '...'` pierde las comillas → el options file quedó `[access_codes]` (JSON inválido) → `json_decode` = null → `?: array()` → count 0 → **fallback a migración FULL** (`$rXUITableList`). No destructivo (re-import idempotente desde `uypanel_migrate`), pero NO es lo que se pidió — al lanzar `console.php migrate` a mano por SSH, escribir el options file con comillas escapadas dobles o base64.
+
+**Resultado en el clon (verificado)**: `uypanel.access_codes` = 5 codes XUI (`fk9BQ46WZ1c71HVo` admin type 0, `C9Rd8EzRS6KEO4L5` reseller, `NyOoQLqxTechSup`, `x9access9x`, `99access99`); `codes/*.conf` regenerados por `updateCodes()` (wVKVqyga.conf eliminado); nginx recargado vía signal `reload_nginx` (cron root_signals); GET externo `http://178.104.8.224/fk9BQ46WZ1c71HVo` → **302 → /login**; code viejo → 404. La migración full quedó corriendo como remedio (re-importa todo + codes).
+
+**Lección para el wizard**: al añadir tablas nuevas al flujo de migración, recordar AMBOS lados — el checklist (setup.php `$rGroupDefs`) y el mapa (migration_logic `$rGroupMap*`). El grupo solo se muestra si count > 0 en la BD `uypanel_migrate`.
 
 ## 🆕 2026-12-10 — Fix: resellers no veían los packages del admin (release 2.0.11)
 

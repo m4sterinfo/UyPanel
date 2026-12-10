@@ -113,7 +113,7 @@ journalctl -u uypanel -f
   --skip-lock-tables --no-tablespaces --skip-triggers`).
 - **Auth MySQL remota en cascada**: unix_socket root → credenciales del config.ini
   (`[Encrypted]` puede venir plano o cifrado) → password MySQL opcional del formulario.
-- **Modo wizard en migration_logic**: opciones `group:lines|resellers|bouquets|categories|
+- **Modo wizard en migration_logic**: opciones `group:access_codes|lines|resellers|bouquets|categories|
   live|radio|movies|series|providers|servers|epg|blocked|tickets|profiles|watch_folders`
   → expanden a tablas + filtro `WHERE type IN (...)` (1=live,3=creados; 2=películas;
   4=radio; 5=episodios) con JOINs anti-huérfanos en `streams_servers`/`streams_options`/
@@ -121,6 +121,10 @@ journalctl -u uypanel -f
   LBs con IDs nuevos; `streams_servers.server_id/parent_id`, `lines.force_server_id`,
   `streams.tv_archive_server_id/vframes_server_id` pasan por `$rServerMap` (sin mapeo → fila saltada).
   La ruta legacy (tablas sueltas, sin `group:`) queda intacta.
+  **2.0.12**: `access_codes` añadido al checklist ($rGroupDefs) y al mapa ($rGroupMapXUI;
+  vacío en legacy) — sin él, los codes del panel viejo (incluido el admin) no se migraban
+  y el panel abría con el code aleatorio de la instalación. Al añadir tablas nuevas al
+  wizard, tocar AMBOS lados: checklist (setup.php) y mapa (migration_logic).
 - **Gotchas** (lecciones de la implementación, ver STATE.md 2026-12-09):
   - Un `require` desde un método de clase hace las variables top-level del incluido
     LOCALES al método: las funciones con `global $x` necesitan `global` declarado
