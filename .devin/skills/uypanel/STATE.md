@@ -1,7 +1,33 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-10 (fix access codes en el wizard de migración — release 2.0.12).
+> cada cambio significativo. Última actualización: 2026-12-15 (zombis de líneas: el cron de actividad resucitaba líneas borradas — fix `2afaf9c6`, desplegado a prod).
+
+## 🆕 2026-12-15 — Bug: "líneas sin credenciales con expiración ilimitada" (zombis del cron de actividad) — fix desplegado
+
+**Reporte del usuario**: dos líneas sin credenciales que él no creó; expiración ilimitada; borró una y dejó la otra (id 15) para investigar.
+
+**Causa raíz (carrera delete vs cron:activity, heredada del upstream)**: `ActivityCronJob` importaba la actividad pendiente de `tmp/logs/activity` con `INSERT INTO lines(id,last_ip,last_activity,last_activity_array) ... ON DUPLICATE KEY UPDATE` — si la línea fue borrada mientras su actividad seguía sin importar (ventana ≤ 60s, el cron corre cada minuto), el INSERT **re-creaba la fila** solo con esos 4 campos: username/password/member_id/exp_date/created_at NULL → línea fantasma **enabled, sin credenciales y expiración ilimitada**. `deleteLine()` (admin.php) anonimiza actividades YA importadas (`UPDATE lines_activity SET user_id=0`) pero no puede alcanzar las pendientes en el fichero.
+
+**Reconstrucción forense de la zombi 15** (todo verificado en BD):
+- 22:24:38 — `jreseller` (reseller de prueba de la sesión 2.0.6 del 2026-11-15) crea la línea 15 por el API reseller (`users_logs` id=16: `XKdCj8sUkz`/`AYmxy6f2Cb`, +30 días, package 2).
+- 22:24:43-54 — playback de prueba con curl desde el propio server (activity 29, stream 1, 11s).
+- ~22:24:55-22:25:01 — prueba `delete_line` del API → `DELETE FROM lines WHERE id=15`.
+- 22:25:02 — `cron:activity` importa la actividad pendiente → **zombi 15** (created_at NULL prueba que no fue el flujo normal de creación; `updated`=22:25:02 = momento del INSERT del cron).
+- La zombi 16 (idem: creada 22:49:46, playback 22:50:00 = activity 32, borrada ~22:50) también se resucitó → **las 2 líneas sin credenciales que vio el usuario eran zombis 15 y 16**; él borró la 16 (su activity 32 quedó `user_id=0` por el anonimizado de `deleteLine`; la 29 de la zombi 15 conserva `user_id=15` — prueba cerrada).
+- La limpieza de fin de sesión ("líneas de prueba 11-15 eliminadas" en STATE.md 2.0.6) no las vio porque filtra por username/member_id y las zombis tienen esos campos NULL.
+- La zombi se propaga a la caché: `line_c__` (clave con credenciales vacías) + `line_i_15` — **inerte** (el guard de `getUserInfo` bloquea credenciales vacías antes de mirar la caché; la ruta SQL `username=? AND password=?` nunca matchea NULL). No es explotable para streaming; es corrupción de datos + alarma en el panel.
+
+**Fix** (`src/cli/CronJobs/ActivityCronJob.php`, commit `2afaf9c6`, desplegado a prod a mano):
+1. El upsert se sustituye por `UPDATE lines SET last_ip/last_activity/last_activity_array WHERE id=?` por entrada — una fila inexistente no tiene nada que actualizar → **imposible resucitar** (cierra la carrera por completo, sin TOCTOU).
+2. `parseLog()` comprueba existencia de la línea antes de importar: si fue borrada, la actividad se registra con `user_id=0` (misma convención que `deleteLine`) y no entra en el update.
+
+**Validación en prod** (con el fichero ya desplegado): Test A — línea 18 creada + activity file + DELETE + `cron:activity` manual → 0 filas resucitadas, activity con `user_id=0` ✓. Test B — línea 19 existente → `last_ip/last_activity/last_activity_array` actualizados + activity con su user_id ✓. Datos de prueba eliminados.
+
+**Pendiente**:
+- ✅ Zombi 15 borrada (2026-12-15, con confirmación del usuario); activity 29 anonimizada a `user_id=0`; `cron:cache_engine` limpió `line_c__` y `line_i_15` al ciclo siguiente. `lines` queda con las 5 líneas reales (1, 8, 9, 10, 17).
+- ✅ **Release 2.0.13 publicada** (2026-12-15): bump `0772d051` antes del push ✓, push a main ✓, `gh release create 2.0.13` SIN assets (el CI los sube: run `49635673524` verde, 3m07s, 5 assets) ✓, changelog.json en UyPanel_Update actualizado y pusheado (`61b76f4`) ✓. **Delta auditado**: md5 == hashes.md5 ✓, AppConfig `2.0.13` ✓, fix presente (0 upserts, UPDATE + check existencia + user_id=0) ✓. NOTA: `update.tar.gz` y `loadbalancer_update.tar.gz` son byte-idénticos en esta release — LEGÍTIMO (el delta lleva solo 2 ficheros presentes en ambos payloads; ya pasaba igual en 2.0.12).
+- ⏭️ Flaw upstream relacionado NO tocado (decisión de mantener el cambio enfocado): `parseLog()` procesa solo la PRIMERA entrada del fichero por ciclo y hace `unlink` del resto → se pierden actividades cuando >1 conexión cierra en el mismo minuto (afecta a stats de lines_activity, no a la integridad de lines). Decidir si se cambia el comportamiento.
 
 ## 🆕 2026-12-10 — Fix: access codes no se migraban con el asistente SSH (release 2.0.12)
 

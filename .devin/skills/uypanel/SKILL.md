@@ -457,3 +457,15 @@ journalctl -u uypanel -f
   `tmp/cache/cache_complete`. Con enable_cache el streaming NO conecta a BD —
   los fallos previos a la resolución de usuario no aparecen en `lines_logs`
   (diagnosticar leyendo las cachés con igbinary, no por logs).
+- **Zombis de líneas (fix 2026-12-15, commit `2afaf9c6`)**: si una línea se
+  borraba con actividad pendiente en `tmp/logs/activity`, `cron:activity`
+  la re-creaba con solo (id, last_ip, last_activity, last_activity_array) →
+  fila fantasma sin credenciales, sin expiración y enabled (inerte para
+  streaming: el auth nunca matchea credenciales NULL/vacías). El cron ahora
+  hace UPDATE (no upsert) y anonimiza a `user_id=0` las actividades de líneas
+  borradas. Diagnóstico de una fila sospechosa: `users_logs` (deleted_info
+  guarda la fila original con credenciales), `lines_activity` (user_agent/ip),
+  `created_at` NULL = no la creó el flujo normal. Installs < fix siguen
+  vulnerables (bug heredado del upstream) → propagar en próxima release.
+  Flaw relacionado NO corregido: `parseLog()` procesa 1 sola entrada por
+  ciclo y borra el fichero (se pierden actividades si >1 cierre/minuto).
