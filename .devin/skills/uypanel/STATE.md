@@ -1,7 +1,26 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-15 (zombis de líneas: el cron de actividad resucitaba líneas borradas — fix `2afaf9c6`, desplegado a prod).
+> cada cambio significativo. Última actualización: 2026-12-15 (5 mejoras: mensaje de bloqueo, mensajes a resellers, advertencia IPs, copiar datos, auto-reinicio 12h — desplegadas a prod, commits `256c683d`/`5cfdd460`/`64df33ba`).
+
+## 🆕 2026-12-15 (noche) — 5 mejoras de administración (pedidas por el usuario)
+
+**Desplegadas a prod a mano (18 ficheros + 4 migraciones aplicadas y registradas). Commits: `256c683d` (1+2), `5cfdd460` (3), `64df33ba` (4+5).**
+
+1. **Mensaje personalizado al bloquear** (`users.block_message`, migración 002): el disable de un user (fila o API) acepta un motivo opcional (prompt jBox en `searchAPI` del footer admin); se muestra en el login admin Y reseller bajo el aviso genérico de cuenta deshabilitada. Enable lo limpia; re-bloquear sin mensaje lo reemplaza. La barra multi-select de users.php es código muerto (no existe el HTML) — el handler multi de api.php soporta `message` igualmente.
+2. **Mensajes directos admin → resellers** (`users_messages`, migración 003): acción "Send Message" en la fila del reseller (api.php rButtons + `sendMessage()` en footer.php). El panel reseller muestra un modal con los mensajes no leídos en CADA página (`layouts/reseller/modals.php` consulta + flag JS `rUnreadAdminMessages`; `layouts/reseller/footer.php` auto-abre y POSTea `post?action=mark_messages_read` → `ResellerPostController` marca `read_at`). Mark-on-show (no re-aparece).
+3. **Advertencia automática por exceso de IPs** (`CacheEngineCronJob::warnExcessIPs`): si una línea usa >5 IPs distintas en 24h (ventana del reporte lines_per_ip), se añade a `admin_notes`: `[AUTO-IP fecha] IP WARNING: N distinct IPs...` con dedup 24h por marcador. Decisión del usuario: IPs distintas 24h (no simultáneas estrictas).
+4. **Copiar datos de línea (WhatsApp-ready)** (`settings.line_copy_template`, migración 004): botón "Copy Data" en las tablas de líneas admin (table.php, ambas variantes de botones) y reseller (includes/api/reseller/table.php). Texto generado en JS desde la plantilla configurable en Settings (General, junto a Message of the Day) con placeholders `{USERNAME} {PASSWORD} {SERVER_URL} {M3U_URL} {EXPDATE}`; vacío → default español en `AppConfig::LINE_COPY_TEMPLATE_DEFAULT`. URL del reseller honra `reseller_dns` (misma lógica que el modal de descarga). Clipboard API con fallback execCommand.
+5. **Auto-reinicio de streams** (`settings.auto_restart_streams`=1 default ON + `auto_restart_streams_hours`=12, migración 005): `StreamsCronJob` reinicia streams live cuyo `stream_started` supere las horas configuradas, con `StreamProcess::startMonitor($id, true)` (el MISMO camino que el botón Restart — el monitor mata el ffmpeg viejo y arranca fresco, `stream_started` se refresca solo), **lote máx 10/ciclo** (el cron corre cada minuto), saltando on-demand sin clientes. Guard anti-loop: exige pid vivo (`isStreamRunning`). Log `AUTO_RESTART` en streams_logs (si save_restart_logs). Switch + horas en Settings (sección streaming); el boolean está en la lista de normalización de `SettingsService::edit` (sin eso, unchecked guardaría 'on'→0 y nunca se podría apagar).
+
+**DESCUBRIMIENTO CLAVE del diagnóstico de #5**: los 2 canales live del panel (Bein Xtra id=1, RT France id=2) corren en el **EU-LB-01 (server_id=8, 164.37.105.75)**, NO en el main. Bein Xtra llevaba >24h encendido. El `cron:streams` del main no los ve (filtra server_id=SERVER_ID) — el fix debe llegar AL LB: **el LB auto-actualiza por su cron:update (reporta 2.0.12, vivo, chequea cada minuto)** → al publicar la release con el fix, el LB lo aplica solo. Alternativa: SSH manual al LB (sin creds almacenadas en bin/install/ para el server 8; solo quedan jsons de servers viejos 2/3/5). Los 816 rows con pid en server 1 son VOD (películas/series) con pids stale — NO canales live.
+
+**Validación en prod** (usuarios QA temporales `qa_admin_feat`/`qa_reseller_feat`, borrados): bloqueo con mensaje visible en ambos logins ✓; modal de mensaje + mark-as-read ✓; advertencia IP añadida y dedup ✓; botón copiar + plantilla + URL (`https://panel.orbeplay.store:443/`) en el navegador real ✓; guardado de settings con los campos nuevos sin tocar otros booleans ✓. Gotcha de prueba: el endpoint `/table` exige header `X-Requested-With: XMLHttpRequest` (jQuery lo manda; curl sin él devuelve vacío).
+
+**Pendiente**:
+- ⏭️ Release 2.0.14 (bump + push + release + changelog.json) — el LB recibe el auto-reinicio al auto-actualizarse.
+- ⏭️ Tras el update del LB: verificar `streams_logs` con `AUTO_RESTART` y que Bein Xtra/RT France reinicien (stream_started fresco).
+- ⏭️ Actualizar AGENTS.md/credenciales: el código admin actual es `uypaneladmin` (el `7JDEeDMG` de la doc murió con la BD vieja).
 
 ## 🆕 2026-12-15 — Bug: "líneas sin credenciales con expiración ilimitada" (zombis del cron de actividad) — fix desplegado
 
