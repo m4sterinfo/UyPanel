@@ -347,6 +347,15 @@ class BalancerCommand implements CommandInterface {
 			$this->runSSH($rConn, 'sudo ' . PHP_BIN . ' ' . MAIN_HOME . 'includes/startup.php');
 		}
 
+		// Acceso SSH del main al LB/proxy (debugueo sin password): instalar la
+		// clave pública del main en authorized_keys del servidor remoto.
+		$rPubKeyPath = MAIN_HOME . '.ssh/id_ed25519.pub';
+		$rPubKey = (file_exists($rPubKeyPath) ? trim(file_get_contents($rPubKeyPath)) : '');
+		if ($rPubKey) {
+			$this->runSSH($rConn, 'mkdir -p ~/.ssh && chmod 700 ~/.ssh; grep -qF "' . $rPubKey . '" ~/.ssh/authorized_keys 2>/dev/null || echo "' . $rPubKey . '" >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys');
+			echo "Main SSH public key installed on the server.\n";
+		}
+
 		if (in_array($rType, array(1, 2))) {
 			$db->query('UPDATE `servers` SET `status` = 1, `http_broadcast_port` = ?, `https_broadcast_port` = ?, `total_services` = ? WHERE `id` = ?;', $rHTTPPort, $rHTTPSPort, $rServices, $rServerID);
 		} else {

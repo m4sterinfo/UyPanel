@@ -42,6 +42,10 @@ LB_DIRS_TO_REMOVE := \
 	resources/libs
 
 # Files to remove from LB
+# NOTE: las clases CLI que el crontab llama (tabla `crontab` compartida main+LB)
+# NO se excluyen: el CronGenerator genera el mismo crontab para todos los
+# servidores, así que el payload LB debe llevarlas (CacheEngineCronJob etc.).
+# Solo se excluyen las verdaderamente main-only.
 LB_FILES_TO_REMOVE := \
 	bin/maxmind/GeoLite2-City.mmdb \
 	includes/admin_api.php \
@@ -58,17 +62,22 @@ LB_FILES_TO_REMOVE := \
 	www/admin/api.php \
 	config/rclone.conf \
 	cli/Commands/MigrateCommand.php \
-	cli/Commands/CacheHandlerCommand.php \
 	cli/Commands/BalancerCommand.php \
 	cli/CronJobs/RootMysqlCronJob.php \
-	cli/CronJobs/BackupsCronJob.php \
-	cli/CronJobs/CacheEngineCronJob.php \
-	cli/CronJobs/EpgCronJob.php \
-	cli/CronJobs/UpdateCronJob.php \
-	cli/CronJobs/ProvidersCronJob.php \
-	cli/CronJobs/SeriesCronJob.php \
-	domain/Epg/EPG.php \
 	bin/nginx/conf/gzip.conf
+
+# Clases CLI que el crontab de CUALQUIER servidor puede llamar: el delta LB
+# las incluye SIEMPRE (aunque no cambien entre tags) para que los LBs ya
+# instalados nunca queden con "Unknown command".
+LB_CRON_CLASSES := \
+	cli/CronJobs/CacheEngineCronJob.php \
+	cli/CronJobs/SeriesCronJob.php \
+	cli/CronJobs/BackupsCronJob.php \
+	cli/CronJobs/EpgCronJob.php \
+	cli/CronJobs/ProvidersCronJob.php \
+	cli/CronJobs/UpdateCronJob.php \
+	cli/Commands/CacheHandlerCommand.php \
+	domain/Epg/EPG.php
 
 EXCLUDE_ARGS := $(addprefix --exclude=,$(EXCLUDES))
 
@@ -116,6 +125,15 @@ lb_copy_files:
 	@for file in $(LB_FILES_TO_REMOVE); do \
 		echo "   → Removing file: $$file"; \
 		rm -f "$(TEMP_DIR)/$$file"; \
+	done
+
+	@echo "==> [LB] Ensuring cron-required CLI classes are present"
+	@for cls in $(LB_CRON_CLASSES); do \
+		if [ -f "src/$$cls" ]; then \
+			mkdir -p "$(TEMP_DIR)/$$(dirname $$cls)"; \
+			cp -P "src/$$cls" "$(TEMP_DIR)/$$cls"; \
+			echo "   → Ensured: $$cls"; \
+		fi; \
 	done
 
 	@echo "==> [LB] Copying config files"
@@ -173,6 +191,15 @@ lb_update_copy_files:
 	@for file in $(LB_FILES_TO_REMOVE); do \
 		echo "   → Removing file: $$file"; \
 		rm -f "$(TEMP_DIR)/$$file"; \
+	done
+
+	@echo "==> [LB] Ensuring cron-required CLI classes are present in the delta"
+	@for cls in $(LB_CRON_CLASSES); do \
+		if [ -f "src/$$cls" ]; then \
+			mkdir -p "$(TEMP_DIR)/$$(dirname $$cls)"; \
+			cp -P "src/$$cls" "$(TEMP_DIR)/$$cls"; \
+			echo "   → Ensured: $$cls"; \
+		fi; \
 	done
 
 	@echo "Remove all .gitkeep files..."
