@@ -229,14 +229,19 @@ if ($action == 'reg_user') {
             }
 
             if ($rSub == 'enable') {
-                $db->query('UPDATE `users` SET `status` = 1 WHERE `id` = ?;', RequestManager::getAll()['user_id']);
+                $db->query('UPDATE `users` SET `status` = 1, `block_message` = NULL WHERE `id` = ?;', RequestManager::getAll()['user_id']);
                 $db->query("INSERT INTO `users_logs`(`owner`, `type`, `action`, `log_id`, `package_id`, `cost`, `credits_after`, `date`, `deleted_info`) VALUES(?, 'user', ?, ?, null, ?, ?, ?, ?);", $rUserInfo['id'], 'enable', RequestManager::getAll()['user_id'], 0, $rUserInfo['credits'], time(), json_encode($rUser));
                 echo json_encode(array('result' => true));
                 exit();
             }
 
             if ($rSub == 'disable') {
-                $db->query('UPDATE `users` SET `status` = 0 WHERE `id` = ?;', RequestManager::getAll()['user_id']);
+                $rBlockMessage = trim(RequestManager::getAll()['message'] ?? '');
+                if (0 < strlen($rBlockMessage)) {
+                    $db->query('UPDATE `users` SET `status` = 0, `block_message` = ? WHERE `id` = ?;', $rBlockMessage, RequestManager::getAll()['user_id']);
+                } else {
+                    $db->query('UPDATE `users` SET `status` = 0, `block_message` = NULL WHERE `id` = ?;', RequestManager::getAll()['user_id']);
+                }
                 $db->query("INSERT INTO `users_logs`(`owner`, `type`, `action`, `log_id`, `package_id`, `cost`, `credits_after`, `date`, `deleted_info`) VALUES(?, 'user', ?, ?, null, ?, ?, ?, ?);", $rUserInfo['id'], 'disable', RequestManager::getAll()['user_id'], 0, $rUserInfo['credits'], time(), json_encode($rUser));
                 echo json_encode(array('result' => true));
                 exit();
