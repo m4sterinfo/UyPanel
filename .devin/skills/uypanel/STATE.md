@@ -1,7 +1,18 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-15 (5 mejoras: mensaje de bloqueo, mensajes a resellers, advertencia IPs, copiar datos, auto-reinicio 12h — desplegadas a prod, commits `256c683d`/`5cfdd460`/`64df33ba`).
+> cada cambio significativo. Última actualización: 2026-12-15 (popup post-creación con credenciales — desplegado a prod, commit `61a8f425`).
+
+## 🆕 2026-12-15 (tarde) — Popup post-creación de línea con credenciales + botón copiar
+
+**Pedido por el usuario**: al crear una línea/demo quería un popup con las credenciales y botón de copiar para enviárselas al cliente (en la sesión 2.0.14 se implementó el botón "Copy Data" en las TABLAS, no un popup tras crear — aclarado al usuario). Decisión: ambos paneles, solo al CREAR (no al editar).
+
+**Implementación** (commit `61a8f425`, desplegado a prod a mano, 3 ficheros):
+- Backend: `ResellerPostController` (case 'line') y `Views/admin/post.php` (case 'line') devuelven en el JSON de éxito —solo si NO viene `edit`— `line: {username, password, exp_date}` leído de la línea recién insertada (`UserRepository::getLineById(insert_id)`).
+- Frontend: `callbackForm()` (reseller `layouts/reseller/post.scripts.php`, admin `post.php` modo JS) intercepta `rData.line` → modal Bootstrap "Line Created" con el texto generado desde `line_copy_template` (misma lógica que el botón Copy Data de la tabla: `buildLineCopyText` + placeholders + M3U; URL reseller honra `reseller_dns`). Botón "Copy Data" (Clipboard API + fallback execCommand + toast) y "Close" → navega a `rData.location` (en `hidden.bs.modal`). Modal `data-backdrop="static"`, se auto-destruye al cerrar. Vars de plantilla/URL solo emitidas en `$_PAGE == 'line'` (evita coste en otras páginas).
+- **Validación E2E real** (usuarios QA temporales `qa_popup_test` id24 grupo2 / `qa_popup_admin` id25 grupo1, BORRADOS junto con sus líneas 23-26 y logs): curl → JSON con `line` en create y SIN `line` en edit (ambos paneles) ✓; navegador real reseller: crear demo → modal con texto de plantilla ✓ → Copy Data → clipboard + toast ✓ → Close → tabla con banner ✓; navegador real admin (bouquet requerido: el flujo admin exige `bouquets_selected` no vacío, a diferencia del reseller que cae a los del paquete) → modal ✓ → Close → tabla ✓.
+- **Gotchas**: (1) el flujo admin `LineService::process` devuelve STATUS_INVALID_INPUT si `bouquets_selected` está vacío — el formulario admin requiere seleccionar bouquets a mano; (2) el POST admin de prueba necesita login por code `uypaneladmin` + usuario del grupo 1; (3) `lines` es palabra reservada en MariaDB 11.8 (backticks en SQL a mano).
+- **Pendiente**: entra en la próxima release (bump 2.0.15 cuando el usuario decida); el delta debe llevar los 3 ficheros.
 
 ## 🆕 2026-12-15 (noche) — 5 mejoras de administración (pedidas por el usuario)
 
