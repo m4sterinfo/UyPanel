@@ -1,7 +1,15 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-15 (noche 5: SSH key del main en LBs + payload LB con clases del crontab — commit `1a350b6a`).
+> cada cambio significativo. Última actualización: 2026-12-15 (noche 5: **release 2.0.16 publicada** — payload/delta LB con las clases del crontab + SSH keys; main y LB en 2.0.16).
+
+## 🆕 2026-12-15 (noche 5b) — Release 2.0.16 publicada (la garantía para futuros LBs)
+
+**Motivo**: los LBs (type 2) descargan el payload de la ÚLTIMA RELEASE de GitHub (BalancerCommand → getUpdateFile("lb", ...)) — sin una release nueva, los futuros LBs instalarían el payload 2.0.15 SIN las clases CLI y reproducirían el bug. Los proxies (type 1) usan el proxy.tar.gz local del repo y NO están afectados (payload minimalista sin console.php; crontab root propio).
+
+**Release 2.0.16** (bump `AppConfig`, CI `49664233184` verde, 5 assets): payload LB y delta LB **auditados** — las 8 clases presentes (ENSURE funcionó), md5 OK, versión interna 2.0.16 ✓. changelog.json en UyPanel_Update (`8e1ea3e`). **Main y LB en 2.0.16** (AppConfig desplegado a prod + post-update con señal; ambos status=1).
+
+**Mejoras incluidas** (commit `1a350b6a`): BalancerCommand instala la clave pública SSH del main en cada LB/proxy al registrarlos; Makefile con `LB_CRON_CLASSES` + ENSURE (payload y delta LB siempre llevan las clases del crontab).
 
 ## 🆕 2026-12-15 (noche 5) — Mejoras: SSH key del main en LBs + payload LB con clases del crontab (commit `1a350b6a`)
 
