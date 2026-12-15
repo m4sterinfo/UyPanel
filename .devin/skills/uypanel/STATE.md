@@ -1,7 +1,21 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-15 (noche 2: fix prompt de bloqueo en tablas de users + auditoría de las 5 mejoras — commit `19c489c2`).
+> cada cambio significativo. Última actualización: 2026-12-15 (noche 3: **release 2.0.15 publicada** — main y LB en 2.0.15, delta auditado).
+
+## 🆕 2026-12-15 (noche 3) — Release 2.0.15 publicada + main y LB actualizados
+
+**Motivo**: el delta 2.0.14 (que el update diario de medianoche aplicaría al main) contenía `ResellerPostController.php` y `footer.php` reseller con el contenido PREVIO a los fixes de hoy → los habría revertido. Se publicó 2.0.15 (commit bump `a7963ab4`, release sin assets, CI `49652102753` verde con 5 assets).
+
+**Delta 2.0.15 auditado**: md5 OK; contiene EXACTAMENTE los 7 ficheros del día (AppConfig bump 2.0.15, reseller_api_actions, ResellerPostController, admin post.php, admin users.php, footer reseller, post.scripts.php) con los fixes dentro (grep rPayload/rBlockJBox/block_message ✓).
+
+**Flujo de update REAL (descubierto, corregir la nota vieja)**:
+- `cron:update` (DIARIO 00:00, `0 0 * * *`) NO aplica nada: solo detecta y guarda `settings.update_data` (banner de la UI).
+- Quien aplica es `console.php update update`: descarga el delta de la versión SIGUIENTE (`getNextVersion` = paso a paso, NUNCA salta versiones), verifica md5, status=5 y lanza el updater python (`/home/uypanel/update`) en background; el updater llama `update post-update` (migraciones + updateCodes + `servers.uypanel_version` + **señal de update a los LBs si `auto_update_lbs`=1**).
+- **Main 2.0.13→2.0.15**: no necesitó delta (ya tenía todo desplegado a mano) → bastó desplegar `AppConfig.php` (bump) + `console.php update post-update` (sincroniza `servers.uypanel_version`, regen codes, y mandó señal al LB). Los errores sudo del post-update manual (sysctl/daemon-reload) son inofensivos (pasos ya aplicados).
+- **LB 2.0.13→2.0.15**: el post-update del main le mandó señal → el LB aplicó solo el delta 2.0.14 (lo que le faltaba: auto-reinicio etc.); segunda señal → delta 2.0.15. Ambos pasos automáticos vía señal, sin SSH.
+- **Estado final**: main 2.0.15 ✓, EU-LB-01 2.0.15 ✓ (ambos status=1, LB HTTP 200, footer del panel v2.0.15 verificado en navegador con QA temporal borrado).
+- **Pendiente**: mañana verificar `SELECT * FROM streams_logs WHERE action='AUTO_RESTART'` (los 2 canales live corren en el LB, ya con el fix) y que Bein Xtra/RT France reinicien a las 12h de `stream_started`.
 
 ## 🆕 2026-12-15 (noche 2) — Fix: prompt de motivo de bloqueo faltaba en las TABLAS de users + auditoría de las 5 mejoras
 
