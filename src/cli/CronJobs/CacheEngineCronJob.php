@@ -569,6 +569,37 @@ class CacheEngineCronJob implements CommandInterface {
             }
         }
         file_put_contents(CACHE_TMP_PATH . 'lines_per_ip', igbinary_serialize($rLinesPerIP));
+        $this->warnExcessIPs($rLinesPerIP[86400]);
+    }
+
+    /**
+     * Appends an automatic warning to lines.admin_notes when a line was used
+     * from more than 5 distinct IPs in the last 24 hours (credential sharing
+     * indicator). Re-warns at most once per line per 24h (marker in the note).
+     */
+    private function warnExcessIPs(array $rDailyRows): void {
+        global $db;
+        $rLimit = 5;
+        foreach ($rDailyRows as $rRow) {
+            $rUserID = intval($rRow['user_id']);
+            $rIPCount = intval($rRow['ip_count']);
+            if ($rUserID <= 0 || $rIPCount <= $rLimit) {
+                continue;
+            }
+            $db->query('SELECT `admin_notes` FROM `lines` WHERE `id` = ?;', $rUserID);
+            if (0 >= $db->num_rows()) {
+                continue;
+            }
+            $rNotes = ($db->get_row()['admin_notes'] ?? '');
+            if (preg_match_all('/\[AUTO-IP ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})/', (string) $rNotes, $rMatches)) {
+                $rLastWarning = strtotime(end($rMatches[1]));
+                if ($rLastWarning && (time() - $rLastWarning) < 86400) {
+                    continue;
+                }
+            }
+            $rWarning = '[AUTO-IP ' . date('Y-m-d H:i') . '] IP WARNING: ' . $rIPCount . ' distinct IPs in the last 24h (limit ' . $rLimit . '). Possible credential sharing.';
+            $db->query('UPDATE `lines` SET `admin_notes` = CONCAT_WS(\'\n\', NULLIF(`admin_notes`, \'\'), ?) WHERE `id` = ?;', $rWarning, $rUserID);
+        }
     }
 
     private function generateTheftDetection(): void {
