@@ -264,6 +264,7 @@ if (isset($rUserInfo['reports'])) {
                             } else {
                                 $rButtons .= "<button type=\"button\" title=\"Download Playlist\" class=\"btn btn-light waves-effect waves-light btn-xs tooltip\" onClick=\"download('" . $rRow['username'] . "', '" . $rRow['password'] . "');\"><i class=\"mdi mdi-download\"></i></button>";
                             }
+                            $rButtons .= "<button type=\"button\" title=\"Copy Data\" class=\"btn btn-light waves-effect waves-light btn-xs tooltip\" onClick=\"copyLineData('" . addslashes($rRow['username']) . "', '" . addslashes($rRow['password']) . "', " . ($rRow['exp_date'] ? intval($rRow['exp_date']) : 'null') . ");\"><i class=\"mdi mdi-content-copy\"></i></button>";
                             if (!$rPermissions['reseller_client_connection_logs']) {
                             } else {
                                 if (0 < $rRow['active_connections']) {

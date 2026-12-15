@@ -21,3 +21,7 @@ define('GIT_REPO_UPDATE', 'UyPanel_Update');
 // ── Varios ────────────────────────────────────────────────────
 define('MONITOR_CALLS', 3);
 define('OPENSSL_EXTRA', 'fNiu3XD448xTDa27xoY4');
+
+// Plantilla por defecto del botón "Copiar datos" de líneas (Settings → line_copy_template).
+// Placeholders: {USERNAME} {PASSWORD} {SERVER_URL} {M3U_URL} {EXPDATE}
+define('LINE_COPY_TEMPLATE_DEFAULT', "Bienvenido a nuestra familia\r\nUsuario: {USERNAME}\r\nContraseña: {PASSWORD}\r\nServidor (IPTV Smarters): {SERVER_URL}\r\nLista IPTV (M3U): {M3U_URL}\r\nVencimiento: {EXPDATE}");

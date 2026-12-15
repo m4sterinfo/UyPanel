@@ -37,6 +37,7 @@ class StreamsCronJob implements CommandInterface {
 
         $rActivePIDs = array();
         $rStreamIDs = array();
+        $rAutoRestarted = 0;
 
         if (SettingsManager::getAll()['redis_handler']) {
             $db->query('SELECT t2.stream_display_name, t1.stream_started, t1.stream_info, t2.fps_restart, t1.stream_status, t1.progress_info, t1.stream_id, t1.monitor_pid, t1.on_demand, t1.server_stream_id, t1.pid, servers_attached.attached, t2.vframes_server_id, t2.vframes_pid, t2.tv_archive_server_id, t2.tv_archive_pid FROM `streams_servers` t1 INNER JOIN `streams` t2 ON t2.id = t1.stream_id AND t2.direct_source = 0 INNER JOIN `streams_types` t3 ON t3.type_id = t2.type LEFT JOIN (SELECT `stream_id`, COUNT(*) AS `attached` FROM `streams_servers` WHERE `parent_id` = ? AND `pid` IS NOT NULL AND `pid` > 0 AND `monitor_pid` IS NOT NULL AND `monitor_pid` > 0) AS `servers_attached` ON `servers_attached`.`stream_id` = t1.`stream_id` WHERE (t1.pid IS NOT NULL OR t1.stream_status <> 0 OR t1.to_analyze = 1) AND t1.server_id = ? AND t3.live = 1', SERVER_ID, SERVER_ID);
@@ -83,6 +84,19 @@ class StreamsCronJob implements CommandInterface {
                         if ($rQueue == 0 && $rAdminQueue == 0 && $rStream['online_clients'] == 0 && (file_exists(STREAMS_PATH . $rStream['stream_id'] . '_.m3u8') || intval(SettingsManager::getAll()['on_demand_wait_time']) < time() - intval($rStream['stream_started']) || $rStream['stream_status'] == 1)) {
                             echo 'Stop on-demand stream...' . "\n\n";
                             StreamProcess::stopStream($rStream['stream_id'], true);
+                        }
+                    }
+
+                    $rAutoRestartHours = intval(SettingsManager::getAll()['auto_restart_streams_hours'] ?? 0);
+                    if (SettingsManager::getAll()['auto_restart_streams'] && 0 < $rAutoRestartHours && 0 < intval($rStream['stream_started']) && intval($rStream['stream_started']) <= time() - $rAutoRestartHours * 3600 && ProcessManager::isStreamRunning($rStream['pid'], $rStream['stream_id'])) {
+                        $rIdleOnDemand = (intval($rStream['on_demand']) == 1 && intval($rStream['attached'] ?? 0) == 0 && intval($rStream['online_clients'] ?? 0) == 0);
+                        if (!$rIdleOnDemand && $rAutoRestarted < 10) {
+                            $rAutoRestarted++;
+                            echo 'Auto restart: streaming for more than ' . $rAutoRestartHours . 'h...' . "\n";
+                            StreamProcess::streamLog($rStream['stream_id'], SERVER_ID, 'AUTO_RESTART');
+                            StreamProcess::startMonitor($rStream['stream_id'], true);
+                            echo "\n";
+                            continue;
                         }
                     }
 

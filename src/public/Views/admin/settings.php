@@ -251,7 +251,15 @@ endif; // !$__settingsViewMode
 													<div class="col-md-8"><input type="text" class="form-control"
 															id="message_of_day" name="message_of_day" value="';
 															echo htmlspecialchars($rSettings["message_of_day"] ?? '');
-															echo '"></div></div>    <div class="form-group row mb-4"><label class="col-md-4 col-form-label" for="default_entries">Show Entries <i title="Number of table entries to show by default in the Admin & Reseller Interface." class="tooltip text-secondary far fa-circle"></i></label><div class="col-md-2"><select name="default_entries" id="default_entries" class="form-control" data-toggle="select2">';
+															echo '"></div></div>
+												<div class="form-group row mb-4"><label class="col-md-4 col-form-label"
+														for="line_copy_template">Line Copy Template <i
+															title="Template used by the Copy Data button in the Lines tables. Placeholders: {USERNAME} {PASSWORD} {SERVER_URL} {M3U_URL} {EXPDATE}"
+															class="tooltip text-secondary far fa-circle"></i></label>
+													<div class="col-md-8"><textarea class="form-control" rows="6"
+															id="line_copy_template" name="line_copy_template" placeholder="<?php echo htmlspecialchars(LINE_COPY_TEMPLATE_DEFAULT); ?>">';
+															echo htmlspecialchars($rSettings["line_copy_template"] ?? '');
+															echo '</textarea><small class="form-text text-muted">Placeholders: <code>{USERNAME}</code> <code>{PASSWORD}</code> <code>{SERVER_URL}</code> <code>{M3U_URL}</code> <code>{EXPDATE}</code>. Leave empty to use the default template.</small></div></div>    <div class="form-group row mb-4"><label class="col-md-4 col-form-label" for="default_entries">Show Entries <i title="Number of table entries to show by default in the Admin & Reseller Interface." class="tooltip text-secondary far fa-circle"></i></label><div class="col-md-2"><select name="default_entries" id="default_entries" class="form-control" data-toggle="select2">';
 															foreach ([10, 25, 50, 250, 500, 1000] as $rShow) {
 																echo '    <option';
 																if (
@@ -1505,6 +1513,20 @@ endif; // !$__settingsViewMode
 															id="segment_wait_time" name="segment_wait_time" value="<?= htmlspecialchars($rSettings["segment_wait_time"] ?? '') ?>">
 													</div>
 												</div>
+												<div class="form-group row mb-4">
+													<label class="col-md-4 col-form-label" for="auto_restart_streams">Auto
+														Restream Streams <i
+															title="Automatically restart live streams that have been running for more than the configured hours, to prevent degradation (buffering, audio drift) on long-running ffmpeg processes."
+															class="tooltip text-secondary far fa-circle"></i></label>
+													<div class="col-md-2">
+														<input name="auto_restart_streams" id="auto_restart_streams"
+															type="checkbox" <?php if (($rSettings["auto_restart_streams"] ?? 0) == 1) {
+																				echo ' checked ';
+																			}
+																			echo 'data-plugin="switchery" class="js-switch" data-color="#039cfd"/></div></div><div class="form-group row mb-4"><label class="col-md-4 col-form-label" for="auto_restart_streams_hours">Auto Restart After (hours) <i title="Hours of continuous streaming after which a live stream is automatically restarted (only if Auto Restream Streams is enabled)." class="tooltip text-secondary far fa-circle"></i></label><div class="col-md-2"><input type="text" class="form-control text-center" id="auto_restart_streams_hours" name="auto_restart_streams_hours" value="';
+																			echo htmlspecialchars($rSettings["auto_restart_streams_hours"] ?? '12');
+																			echo '"></div></div>';
+																			?>
 												<div class="form-group row mb-4">
 													<label class="col-md-4 col-form-label" for="stream_max_analyze">Analysis
 														Duration <i

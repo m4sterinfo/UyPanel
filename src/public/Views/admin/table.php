@@ -273,6 +273,7 @@ if ($rType == "lines") {
                             $rButtons .= "<a class=\"dropdown-item\" href=\"javascript:void(0);\" onClick=\"modalFingerprint(" . $rRow["id"] . ", 'user');\">Fingerprint</a>";
                         }
                         $rButtons .= "<a class=\"dropdown-item\" href=\"javascript:void(0);\" onClick=\"openDownload('" . $rRow["username"] . "', '" . $rRow["password"] . "');\">Download Playlist</a>";
+                        $rButtons .= "<a class=\"dropdown-item\" href=\"javascript:void(0);\" onClick=\"copyLineData('" . addslashes($rRow["username"]) . "', '" . addslashes($rRow["password"]) . "', " . ($rRow["exp_date"] ? intval($rRow["exp_date"]) : 'null') . ");\"><i class=\"mdi mdi-content-copy\"></i> Copy Data</a>";
                         $rWhatsAppContact = !empty($rRow["contact"]) ? addslashes($rRow["contact"]) : '';
                         $rWhatsAppExp = $rRow["exp_date"] ? $rRow["exp_date"] : 'null';
                         $rButtons .= "<a class=\"dropdown-item\" href=\"javascript:void(0);\" onClick=\"openWhatsApp('" . addslashes($rRow["username"]) . "', '" . $rWhatsAppContact . "', " . $rWhatsAppExp . ");\"><i class=\"mdi mdi-whatsapp text-success\"></i> WhatsApp Renewal</a>";
@@ -309,6 +310,7 @@ if ($rType == "lines") {
                             }
                         }
                         $rButtons .= "<button type=\"button\" title=\"Download Playlist\" class=\"btn btn-light waves-effect waves-light btn-xs tooltip\" onClick=\"openDownload('" . $rRow["username"] . "', '" . $rRow["password"] . "');\"><i class=\"mdi mdi-download\"></i></button>";
+                        $rButtons .= "<button type=\"button\" title=\"Copy Data\" class=\"btn btn-light waves-effect waves-light btn-xs tooltip\" onClick=\"copyLineData('" . addslashes($rRow["username"]) . "', '" . addslashes($rRow["password"]) . "', " . ($rRow["exp_date"] ? intval($rRow["exp_date"]) : 'null') . ");\"><i class=\"mdi mdi-content-copy\"></i></button>";
                         $rWhatsAppContact = !empty($rRow["contact"]) ? addslashes($rRow["contact"]) : '';
                         $rWhatsAppExp = $rRow["exp_date"] ? $rRow["exp_date"] : 'null';
                         $rButtons .= "<button type=\"button\" title=\"WhatsApp Renewal\" class=\"btn btn-success waves-effect waves-light btn-xs tooltip\" onClick=\"openWhatsApp('" . addslashes($rRow["username"]) . "', '" . $rWhatsAppContact . "', " . $rWhatsAppExp . ");\"><i class=\"mdi mdi-whatsapp\"></i></button>";
