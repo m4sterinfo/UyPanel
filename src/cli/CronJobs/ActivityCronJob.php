@@ -28,7 +28,7 @@ class ActivityCronJob implements CommandInterface {
         global $db;
 
         $rLogFile = LOGS_TMP_PATH . 'activity';
-        $rUpdateQuery = $rQuery = '';
+        $rQuery = '';
         $rUpdates = array();
         $rCount = 0;
 
@@ -55,13 +55,8 @@ class ActivityCronJob implements CommandInterface {
         $rFirstID = $db->last_insert_id();
         $i = 0;
         while ($i < $rCount) {
-            $rUpdateQuery .= '(' . $rUpdates[$i][0] . ',' . $db->escape($rUpdates[$i][1]) . ',' . ($rFirstID + $i) . ',' . $db->escape($rUpdates[$i][2]) . '),';
+            $db->query('UPDATE `lines` SET `last_ip` = ?, `last_activity` = ?, `last_activity_array` = ? WHERE `id` = ?;', $rUpdates[$i][1], $rFirstID + $i, $rUpdates[$i][2], $rUpdates[$i][0]);
             $i++;
-        }
-
-        $rUpdateQuery = rtrim($rUpdateQuery, ',');
-        if (!empty($rUpdateQuery)) {
-            $db->query('INSERT INTO `lines`(`id`,`last_ip`,`last_activity`,`last_activity_array`) VALUES ' . $rUpdateQuery . ' ON DUPLICATE KEY UPDATE `id`=VALUES(`id`), `last_ip`=VALUES(`last_ip`), `last_activity`=VALUES(`last_activity`), `last_activity_array`=VALUES(`last_activity_array`);');
         }
     }
 
@@ -82,7 +77,12 @@ class ActivityCronJob implements CommandInterface {
                 if (!($rLine['server_id'] && $rLine['user_id'] && $rLine['stream_id'] && $rLine['user_ip'])) {
                     break;
                 }
-                $rUpdates[] = array($rLine['user_id'], $rLine['user_ip'], json_encode(array('date_end' => $rLine['date_end'], 'stream_id' => $rLine['stream_id'])));
+                $db->query('SELECT `id` FROM `lines` WHERE `id` = ?;', $rLine['user_id']);
+                if (0 >= $db->num_rows()) {
+                    $rLine['user_id'] = 0;
+                } else {
+                    $rUpdates[] = array($rLine['user_id'], $rLine['user_ip'], json_encode(array('date_end' => $rLine['date_end'], 'stream_id' => $rLine['stream_id'])));
+                }
                 $rLine = array_map(array($db, 'escape'), $rLine);
                 $rQuery .= '(' . $rLine['server_id'] . ',' . $rLine['proxy_id'] . ',' . $rLine['user_id'] . ',' . $rLine['isp'] . ',' . $rLine['external_device'] . ',' . $rLine['stream_id'] . ',' . $rLine['date_start'] . ',' . $rLine['user_agent'] . ',' . $rLine['user_ip'] . ',' . $rLine['date_end'] . ',' . $rLine['container'] . ',' . $rLine['geoip_country_code'] . ',' . $rLine['divergence'] . ',' . $rLine['hmac_id'] . ',' . $rLine['hmac_identifier'] . '),';
                 $rCount++;
