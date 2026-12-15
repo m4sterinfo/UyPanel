@@ -55,7 +55,21 @@ class ResellerPostController extends BaseResellerController
             case 'line':
                 $rReturn = ResellerAPI::processLine($rData);
                 if ($rReturn['status'] == STATUS_SUCCESS) {
-                    echo json_encode(['result' => true, 'location' => 'lines?status=' . intval($rReturn['status']), 'status' => $rReturn['status']]);
+                    $rPayload = ['result' => true, 'location' => 'lines?status=' . intval($rReturn['status']), 'status' => $rReturn['status']];
+
+                    // Solo en creación (no edit): devolver credenciales para el popup post-creación
+                    if (!isset($rData['edit']) && isset($rReturn['data']['insert_id'])) {
+                        $rNewLine = UserRepository::getLineById($rReturn['data']['insert_id']);
+                        if ($rNewLine) {
+                            $rPayload['line'] = [
+                                'username' => $rNewLine['username'],
+                                'password' => $rNewLine['password'],
+                                'exp_date' => $rNewLine['exp_date'] ? intval($rNewLine['exp_date']) : null,
+                            ];
+                        }
+                    }
+
+                    echo json_encode($rPayload);
                     exit();
                 }
                 echo json_encode(['result' => false, 'data' => $rReturn['data'], 'status' => $rReturn['status']]);
