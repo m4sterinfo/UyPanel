@@ -1,7 +1,27 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-15 (noche 3: **release 2.0.15 publicada** — main y LB en 2.0.15, delta auditado).
+> cada cambio significativo. Última actualización: 2026-12-15 (noche 4: **diagnóstico streaming LB** — 3 bugs: `-re` por read_native_hls, read_buffer_size=8192, clases CLI faltantes en el payload LB; todo arreglado y verificado).
+
+## 🆕 2026-12-15 (noche 4) — Diagnóstico streaming: "transmitiendo pero no reproduce" en el LB — 3 bugs encontrados y arreglados
+
+**Reporte**: los 2 canales live (Bein Xtra, RT France) en EU-LB-01 aparecían como transmitiendo pero no reproducían (ni el player HLS ni el .ts), "se trancan a cada rato". Empezó tras las actualizaciones del LB (2.0.14+2.0.15 por señales).
+
+**Investigación** (SSH al LB habilitado con sshpass — password root dado por el usuario):
+1. **`-re` en los ffmpegs HLS (read_native_hls=1)**: el ffmpeg pace la lectura a 1x y **se PAUSA cuando el live edge del CDN tiene jitter** (log: "Resumed reading at pts ... after a lag of 7.468s"; pausas de 7.5s medidas) → producción a 0.67x (2 seg/30s) → el player se tranca. **Experimento decisivo en el LB**: mismo ffmpeg CON -re = 4 seg/65s; SIN -re = 7 seg/65s. **FIX: `settings.read_native_hls=0`** → producción 1.0x (3 seg/30s) en ambos streams. Relanzar monitores+ffmpeg tras el cambio (los monitores UyPanel[{stream_id}] reconstruyen el comando al arrancar; matar monitor+ffmpeg y dejar relanzar).
+2. **`read_buffer_size=8192` (insano; el dump decía 256000)**: el bucle de entrega de live.php lee read_buffer_size bytes por iteración + sleep(1s) upstream → entrega .ts a ~350 KB/s (menos que el bitrate de 522 KB/s) → buffering en apps IPTV. **FIX: `settings.read_buffer_size=2000000`** → entrega .ts 637 KB/s (localhost LB verificado).
+3. **El payload LB NO incluye clases CLI que el crontab del LB llama** (el CronGenerator lee la tabla `crontab` de la BD COMPARTIDA → mismo crontab para main y LB, pero el empaquetado LB excluye "main-only"): faltaban CacheEngineCronJob, SeriesCronJob, BackupsCronJob, EpgCronJob, ProvidersCronJob, UpdateCronJob (¡¡el LB no podía auto-actualizarse por cron!!) y CacheHandlerCommand → "Unknown command" silencioso cada minuto → **la caché de streaming del LB (tmp/cache/streams, cache_complete) NUNCA se generó desde la reinstalación del 9-Dec** → auth en fallback BD remota. **FIX: desplegadas a mano al LB** (scp desde el repo) → cache_engine OK (819 streams + cache_complete). **⏭️ ESTRUCTURAL: el empaquetado LB debe incluir TODAS las clases que el crontab llama** (revisar el Makefile/CI del payload LB y el delta LB).
+
+**Verificación final**: producción 1.0x ambos streams ✓; entrega .ts 637 KB/s ✓; entrega HLS (segment.php) 2 MB/s ✓; caché del LB completa ✓. El player HLS del admin usa `/admin/live?uitoken=...` (ruta que en el main da 404 por puerto 80/443 — el player del panel merece revisión aparte; el usuario prueba con /play/{token}/m3u8 que SÍ funciona).
+
+**Gotchas nuevos**:
+- Los procesos `UyPanel[N]` del LB son los MONITORES PHP por stream (N = stream_id), NO el cache_handler.
+- El ffmpeg con `-re` + HLS live + jitter del CDN = pausas "after a lag of Xs" (ffmpeg 8.0) → stalling del player. read_native_hls=0 lo evita.
+- `ss -tn` Recv-Q megabytes en sockets CDN del ffmpeg = el proceso dejó de leer (congelado).
+- strace instalado en el LB (apt).
+- El settings `read_buffer_size` controla el chunk del bucle de entrega .ts (live.php) — con el sleep(1s) upstream, el throughput ≈ read_buffer_size por segundo.
+
+**Pendiente**: fix estructural del empaquetado LB (clases CLI) + release; mejora SSH keys al registrar LBs (pedida por el usuario); revisar la ruta /admin/live del player admin.
 
 ## 🆕 2026-12-15 (noche 3) — Release 2.0.15 publicada + main y LB actualizados
 
