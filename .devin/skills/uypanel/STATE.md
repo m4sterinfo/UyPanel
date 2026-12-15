@@ -1,7 +1,12 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-15 (noche 4: **diagnóstico streaming LB** — 3 bugs: `-re` por read_native_hls, read_buffer_size=8192, clases CLI faltantes en el payload LB; todo arreglado y verificado).
+> cada cambio significativo. Última actualización: 2026-12-15 (noche 5: SSH key del main en LBs + payload LB con clases del crontab — commit `1a350b6a`).
+
+## 🆕 2026-12-15 (noche 5) — Mejoras: SSH key del main en LBs + payload LB con clases del crontab (commit `1a350b6a`)
+
+1. **SSH key automática**: BalancerCommand instala la clave pública SSH del main (`/home/uypanel/.ssh/id_ed25519.pub`, keypair ed25519 sin passphrase, copia también en /home/debian/.ssh para el agente) en authorized_keys del LB/proxy tras instalarlo → debugueo por SSH sin password. Retroactivo: ya instalada en EU-LB-01 (server 8, password root dado por el usuario; sshpass disponible en el main). Desplegado a prod.
+2. **Fix estructural del empaquetado LB** (Makefile): `LB_FILES_TO_REMOVE` ya NO excluye las clases CLI que el crontab llama (CacheEngineCronJob, SeriesCronJob, BackupsCronJob, EpgCronJob, ProvidersCronJob, UpdateCronJob, CacheHandlerCommand, domain/Epg/EPG.php) — el CronGenerator genera el MISMO crontab para main y LB (tabla `crontab` compartida) así que el payload LB las necesita. Solo quedan excluidas las main-only reales (MigrateCommand, BalancerCommand, RootMysqlCronJob, gzip.conf). Nuevo `LB_CRON_CLASSES` + paso ENSURE en `lb_copy_files` y `lb_update_copy_files`: el delta LB incluye SIEMPRE esas clases (aunque no cambien entre tags) → los LBs ya instalados nunca más quedan con "Unknown command" y sin caché de streaming. **Pendiente: la próxima release (2.0.16) llevará el delta LB corregido; los LBs existentes ya tienen las clases desplegadas a mano.**
 
 ## 🆕 2026-12-15 (noche 4) — Diagnóstico streaming: "transmitiendo pero no reproduce" en el LB — 3 bugs encontrados y arreglados
 
