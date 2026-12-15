@@ -1,7 +1,19 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-15 (popup post-creación con credenciales — desplegado a prod, commit `61a8f425`).
+> cada cambio significativo. Última actualización: 2026-12-15 (noche 2: fix prompt de bloqueo en tablas de users + auditoría de las 5 mejoras — commit `19c489c2`).
+
+## 🆕 2026-12-15 (noche 2) — Fix: prompt de motivo de bloqueo faltaba en las TABLAS de users + auditoría de las 5 mejoras
+
+**Reporte del usuario**: deshabilitó un reseller y NO apareció el prompt del motivo. **Causa**: el prompt (jBox "Block user") solo estaba en `searchAPI` (búsqueda rápida del topbar, footer admin); los botones Disable de la tabla de users llamaban `api(id,'disable')` directo (sin prompt, sin `message`). **Fix** (commit `19c489c2`, desplegado a prod): la `api()` local de `users.php` (admin) y la del bloque users del footer reseller ahora abren el mismo jBox y pasan `&message=`; `reseller_api_actions.php` (disable del API reseller) acepta `message` y el `enable` limpia `block_message` (paridad con admin api.php). El usuario debe re-hacer el disable para dejar el motivo (o setearlo por BD).
+
+**Auditoría E2E de las 5 mejoras** (usuarios QA temporales `qa_block_parent`/`qa_block_child`/`qa_popup_admin` + línea `qa_ip_test`, TODOS borrados):
+1. **Mensaje de bloqueo** ✓: disable con mensaje vía API admin Y reseller → BD `block_message` seteado; login reseller del bloqueado muestra el motivo (probado con 2 mensajes distintos); enable limpia el mensaje. Prompt ahora en tabla admin + tabla reseller + topbar search.
+2. **Mensajes directos** ✓: `api?action=reg_user&sub=message` inserta en `users_messages`; el dashboard del reseller muestra `adminMessagesModal` con el texto (auto-open + mark-on-show validado en 2.0.14).
+3. **Exceso de IPs** ✓ E2E real: línea con 6 IPs distintas en 24h (rows sintéticas en `lines_activity.user_ip`) + `console.php cron:cache_engine` → `admin_notes` recibió `[AUTO-IP ...] IP WARNING: 6 distinct IPs...`. NOTA: el cron manual imprime `kill: Operation not permitted` (inofensivo, gotcha conocido) y completa ("Cache updated!").
+4. **Copiar datos** ✓: botones Copy Data en prod (tablas admin+reseller), plantilla `line_copy_template`=NULL → default español; popup post-creación validado E2E en navegador (sesión anterior del mismo día).
+5. **Auto-reinicio 12h** ✓ parcial: settings ON/12h ✓, StreamsCronJob con AUTO_RESTART desplegado en el main ✓. **El LB (EU-LB-01, donde corren los 2 canales live) sigue en 2.0.13**: el `cron:update` corre DIARIO a las 00:00 (`0 0 * * *`, NO cada minuto como decía la nota anterior) → el LB aplicará 2.0.14 a medianoche y el auto-reinicio arrancará entonces. Verificar mañana: `SELECT * FROM streams_logs WHERE action='AUTO_RESTART'` (columna `date`, no `time`) + `uypanel_version` del server 8.
+- **Gotcha nuevo**: los endpoints `/api` y `/table` de AMBOS paneles exigen header `X-Requested-With: XMLHttpRequest` (curl sin él → 200 vacío); jQuery siempre lo manda.
 
 ## 🆕 2026-12-15 (tarde) — Popup post-creación de línea con credenciales + botón copiar
 
