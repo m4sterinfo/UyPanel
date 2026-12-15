@@ -18,9 +18,9 @@
 **Validación en prod** (usuarios QA temporales `qa_admin_feat`/`qa_reseller_feat`, borrados): bloqueo con mensaje visible en ambos logins ✓; modal de mensaje + mark-as-read ✓; advertencia IP añadida y dedup ✓; botón copiar + plantilla + URL (`https://panel.orbeplay.store:443/`) en el navegador real ✓; guardado de settings con los campos nuevos sin tocar otros booleans ✓. Gotcha de prueba: el endpoint `/table` exige header `X-Requested-With: XMLHttpRequest` (jQuery lo manda; curl sin él devuelve vacío).
 
 **Pendiente**:
-- ⏭️ Release 2.0.14 (bump + push + release + changelog.json) — el LB recibe el auto-reinicio al auto-actualizarse.
-- ⏭️ Tras el update del LB: verificar `streams_logs` con `AUTO_RESTART` y que Bein Xtra/RT France reinicien (stream_started fresco).
-- ⏭️ Actualizar AGENTS.md/credenciales: el código admin actual es `uypaneladmin` (el `7JDEeDMG` de la doc murió con la BD vieja).
+- ✅ **Release 2.0.14 publicada** (2026-12-15 noche): bump `9033b3c3` antes del push ✓, release sin assets (CI `49642542863` verde, 5 assets) ✓, delta main+LB auditado (md5, versión 2.0.14, migraciones + fix presentes; el delta LB lleva StreamsCronJob/SettingsService/migraciones) ✓, changelog.json en UyPanel_Update (`38c2e04`) ✓.
+- ⏭️ Tras el update del LB (su cron:update, ~24 h): verificar `SELECT * FROM streams_logs WHERE action='AUTO_RESTART'` y que Bein Xtra/RT France reinicien (stream_started fresco).
+- ⏭️ Actualizar AGENTS.md/credenciales: el código admin actual es `uypaneladmin` (el `7JDEeDMG` de la doc murió con la BD vieja) — ya corregido en AGENTS.md/STATE.md.
 
 ## 🆕 2026-12-15 — Bug: "líneas sin credenciales con expiración ilimitada" (zombis del cron de actividad) — fix desplegado
 
