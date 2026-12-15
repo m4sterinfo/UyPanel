@@ -79,6 +79,12 @@ class ResellerPostController extends BaseResellerController
                 echo json_encode(['result' => false, 'data' => $rReturn['data'], 'status' => $rReturn['status']]);
                 exit();
 
+            case 'mark_messages_read':
+                $db = $GLOBALS['db'];
+                $db->query('UPDATE `users_messages` SET `read_at` = ? WHERE `user_id` = ? AND `read_at` IS NULL;', time(), $rUserInfo['id']);
+                echo json_encode(['result' => true]);
+                exit();
+
             default:
                 echo json_encode(['result' => false, 'error' => 'Unknown action']);
                 exit();

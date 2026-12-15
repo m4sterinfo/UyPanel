@@ -58,6 +58,10 @@
                             <div class="alert alert-danger alert-dismissible bg-danger text-white border-0 fade show" role="alert">
                                 <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
                                 <?= $language::get('login_message_4') ?>
+                                <?php if (!empty($rBlockMessage)): ?>
+                                <hr style="border-color: rgba(255,255,255,0.35); margin: 10px 0;">
+                                <strong><?= htmlspecialchars($rBlockMessage) ?></strong>
+                                <?php endif; ?>
                             </div>
                             <?php elseif (isset($_STATUS) && $_STATUS == STATUS_INVALID_CAPTCHA): ?>
                             <div class="alert alert-danger alert-dismissible bg-danger text-white border-0 fade show" role="alert">

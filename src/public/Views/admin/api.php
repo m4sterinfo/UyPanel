@@ -397,15 +397,38 @@ if (isset($_SESSION['hash'])) {
 				}
 
 				if ($rSub == 'enable') {
-					$db->query('UPDATE `users` SET `status` = 1 WHERE `id` = ?;', RequestManager::getAll()['user_id']);
+					$db->query('UPDATE `users` SET `status` = 1, `block_message` = NULL WHERE `id` = ?;', RequestManager::getAll()['user_id']);
 					echo json_encode(array('result' => true));
 
 					exit();
 				}
 
 				if ($rSub == 'disable') {
-					$db->query('UPDATE `users` SET `status` = 0 WHERE `id` = ?;', RequestManager::getAll()['user_id']);
+					$rBlockMessage = trim(RequestManager::getAll()['message'] ?? '');
+					if (0 < strlen($rBlockMessage)) {
+						$db->query('UPDATE `users` SET `status` = 0, `block_message` = ? WHERE `id` = ?;', $rBlockMessage, RequestManager::getAll()['user_id']);
+					} else {
+						$db->query('UPDATE `users` SET `status` = 0, `block_message` = NULL WHERE `id` = ?;', RequestManager::getAll()['user_id']);
+					}
 					echo json_encode(array('result' => true));
+
+					exit();
+				}
+
+				if ($rSub == 'message') {
+					$rMessage = trim(RequestManager::getAll()['message'] ?? '');
+					$rTargetID = intval(RequestManager::getAll()['user_id']);
+					if (0 < strlen($rMessage) && 0 < $rTargetID) {
+						$db->query('SELECT `id` FROM `users` WHERE `id` = ?;', $rTargetID);
+						if (0 < $db->num_rows()) {
+							$db->query('INSERT INTO `users_messages`(`user_id`, `admin_id`, `message`, `created_at`) VALUES(?, ?, ?, ?);', $rTargetID, $rUserInfo['id'], $rMessage, time());
+							echo json_encode(array('result' => true));
+
+							exit();
+						}
+					}
+
+					echo json_encode(array('result' => false));
 
 					exit();
 				}
@@ -4243,6 +4266,7 @@ if (isset($_SESSION['hash'])) {
 								if (!$rGroups[$rItem['member_group_id']]['is_reseller']) {
 								} else {
 									$rButtons .= '<button title="Add Credits" type="button" class="btn btn-xs waves-effect waves-light no-border tooltip" onClick="addCredits(' . $rItem['id'] . ');"><i class="mdi mdi-coin"></i></button>';
+									$rButtons .= '<button title="Send Message" type="button" class="btn btn-xs waves-effect waves-light no-border tooltip" onClick="sendMessage(' . $rItem['id'] . ', \'' . htmlspecialchars(addslashes($rItem['username']), ENT_QUOTES) . '\');"><i class="mdi mdi-email-outline"></i></button>';
 								}
 
 								$rButtons .= "<button title=\"Edit\" onClick=\"navigate('user?id=" . $rItem['id'] . "');\" type=\"button\" class=\"btn btn-xs waves-effect waves-light no-border tooltip\"><i class=\"mdi mdi-pencil\"></i></button>";
@@ -4634,10 +4658,15 @@ if (isset($_SESSION['hash'])) {
 				case 'user':
 					if (Authorization::check('adv', 'edit_reguser')) {
 						if ($rSub == 'enable') {
-							$db->query('UPDATE `users` SET `status` = 1 WHERE `id` IN (' . implode(',', array_map('intval', $rRequestIDs)) . ');');
+							$db->query('UPDATE `users` SET `status` = 1, `block_message` = NULL WHERE `id` IN (' . implode(',', array_map('intval', $rRequestIDs)) . ');');
 						} else {
 							if ($rSub == 'disable') {
-								$db->query('UPDATE `users` SET `status` = 0 WHERE `id` IN (' . implode(',', array_map('intval', $rRequestIDs)) . ');');
+								$rBlockMessage = trim(RequestManager::getAll()['message'] ?? '');
+								if (0 < strlen($rBlockMessage)) {
+									$db->query('UPDATE `users` SET `status` = 0, `block_message` = ? WHERE `id` IN (' . implode(',', array_map('intval', $rRequestIDs)) . ');', $rBlockMessage);
+								} else {
+									$db->query('UPDATE `users` SET `status` = 0, `block_message` = NULL WHERE `id` IN (' . implode(',', array_map('intval', $rRequestIDs)) . ');');
+								}
 							} else {
 								if ($rSub != 'delete') {
 								} else {

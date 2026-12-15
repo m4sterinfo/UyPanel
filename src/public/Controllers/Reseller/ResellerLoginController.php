@@ -46,9 +46,20 @@ class ResellerLoginController
 
         // Process login POST
         $_STATUS = null;
+        $rBlockMessage = null;
         if (isset(RequestManager::getAll()['login'])) {
             $rReturn = ResellerAPI::processLogin(RequestManager::getAll());
             $_STATUS = $rReturn['status'];
+
+            if ($_STATUS === STATUS_DISABLED) {
+                $db->query('SELECT `block_message` FROM `users` WHERE `username` = ? AND `status` = 0 LIMIT 1;', RequestManager::getAll()['username']);
+                if ($db->num_rows() === 1) {
+                    $rBlockMessage = trim($db->get_row()['block_message'] ?? '');
+                    if (0 >= strlen($rBlockMessage)) {
+                        $rBlockMessage = null;
+                    }
+                }
+            }
 
             if ($_STATUS === STATUS_SUCCESS) {
                 $rReferer = RequestManager::getAll()['referrer'] ?? '';

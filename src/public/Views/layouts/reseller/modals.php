@@ -86,6 +86,18 @@ if (count(get_included_files()) != 1) {
 	}
 
 	echo '                </div>' . "\r\n" . '            </div>' . "\r\n" . '        </div>' . "\r\n" . '    </div>' . "\r\n" . '</div>' . "\r\n" . '<div class="modal fade bs-programme" tabindex="-1" role="dialog" aria-labelledby="programmeLabel" aria-hidden="true" style="display: none;">' . "\r\n" . '    <div class="modal-dialog modal-dialog-centered modal-md">' . "\r\n" . '        <div class="modal-content">' . "\r\n" . '            <div class="modal-header">' . "\r\n" . '                <h4 class="modal-title"><span id="programmeLabel"></span> &nbsp;<small><span id="programmeStart"></span></small></h4>' . "\r\n" . '                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>' . "\r\n" . '            </div>' . "\r\n" . '            <div class="modal-body">' . "\r\n" . '                <p class="sub-header" id="programmeDescription"></p>' . "\r\n" . '            </div>' . "\r\n" . '        </div>' . "\r\n" . '    </div>' . "\r\n" . '</div>';
+
+	$db->query('SELECT t1.`id`, t1.`message`, t1.`created_at`, t2.`username` AS `sender` FROM `users_messages` t1 LEFT JOIN `users` t2 ON t2.`id` = t1.`admin_id` WHERE t1.`user_id` = ? AND t1.`read_at` IS NULL ORDER BY t1.`id` ASC;', $rUserInfo['id']);
+	$rUnreadMessages = $db->get_rows();
+	echo '<div class="modal fade adminMessagesModal" role="dialog" aria-labelledby="adminMessagesLabel" aria-hidden="true" style="display: none;">' . "\r\n" . '    <div class="modal-dialog modal-dialog-centered modal-md">' . "\r\n" . '        <div class="modal-content">' . "\r\n" . '            <div class="modal-header">' . "\r\n" . '                <h4 class="modal-title" id="adminMessagesLabel">Message from the administration</h4>' . "\r\n" . '                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>' . "\r\n" . '            </div>' . "\r\n" . '            <div class="modal-body">';
+	foreach ($rUnreadMessages as $rUnreadMessage) {
+		echo '<div class="card border mb-3"><div class="card-body py-3 px-3">';
+		echo '<p class="mb-1 text-muted" style="font-size: 12px;"><i class="mdi mdi-email-outline"></i> ' . htmlspecialchars($rUnreadMessage['sender'] ?: 'Administration') . ' &middot; ' . date('d/m/Y H:i', intval($rUnreadMessage['created_at'])) . '</p>';
+		echo '<p class="mb-0" style="white-space: pre-wrap;">' . htmlspecialchars($rUnreadMessage['message']) . '</p>';
+		echo '</div></div>';
+	}
+	echo '            </div>' . "\r\n" . '            <div class="modal-footer">' . "\r\n" . '                <button type="button" class="btn btn-primary waves-effect" data-dismiss="modal">OK, I have read it</button>' . "\r\n" . '            </div>' . "\r\n" . '        </div>' . "\r\n" . '    </div>' . "\r\n" . '</div>' . "\r\n";
+	echo '<script>var rUnreadAdminMessages = ' . intval(count($rUnreadMessages)) . ';</script>' . "\r\n";
 } else {
 	exit();
 }

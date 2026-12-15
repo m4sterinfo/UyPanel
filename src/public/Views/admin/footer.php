@@ -537,7 +537,42 @@ if (!isset($rModal) || !$rModal) {
 			hideModal('.creditsModal');
 		}
 
-		function searchAPI(rType, rID, rAction, rConfirm = false) {
+		function sendMessage(rID, rUsername) {
+			window.rMessageJBox = new jBox("Modal", {
+				title: "Send message to " + rUsername,
+				content: '<div style="padding: 4px 18px 18px 18px;">' +
+					'<p style="margin-bottom: 8px;">The message will be shown automatically when the user logs into their panel:</p>' +
+					'<textarea id="rDirectMessageInput" class="form-control" rows="5" placeholder="Write your message here..."></textarea>' +
+					'<div style="text-align: right; margin-top: 12px;">' +
+					'<button type="button" class="btn btn-secondary waves-effect" onclick="window.rMessageJBox.close();">Cancel</button> ' +
+					'<button type="button" class="btn btn-primary waves-effect" onclick="window.rMessageJBox.submitMessage();">Send</button>' +
+					'</div></div>',
+				onCloseComplete: function() {
+					this.destroy();
+				}
+			});
+			window.rMessageJBox.rTargetID = rID;
+			window.rMessageJBox.submitMessage = function() {
+				var rMessage = $("#rDirectMessageInput").val();
+				if (!rMessage || !rMessage.trim()) {
+					$.toast("Write a message first.");
+					return;
+				}
+				window.rMessageJBox.close();
+				$.getJSON("./api?action=reg_user&sub=message&user_id=" + window.rMessageJBox.rTargetID + "&message=" + encodeURIComponent(rMessage), function(data) {
+					if (data.result === true) {
+						$.toast("Message sent.");
+					} else {
+						$.toast("An error occured while processing your request.");
+					}
+				}).fail(function() {
+					$.toast("An error occured while processing your request.");
+				});
+			};
+			window.rMessageJBox.open();
+		}
+
+		function searchAPI(rType, rID, rAction, rConfirm = false, rMessage = null) {
 			if (rType == "stream") {
 				if ((rAction == "purge") && (!rConfirm)) {
 					new jBox("Confirm", {
@@ -638,21 +673,44 @@ if (!isset($rModal) || !$rModal) {
 					});
 				}
 			} else if (rType == "user") {
-				$.getJSON("./api?action=reg_user&sub=" + rAction + "&user_id=" + rID, function(data) {
-					if (data.result === true) {
-						if (rAction == "enable") {
-							$.toast("User has been enabled.");
-						} else if (rAction == "disable") {
-							$.toast("User has been disabled.");
+				if ((rAction == "disable") && (!rConfirm)) {
+					window.rBlockJBox = new jBox("Modal", {
+						title: "Block user",
+						content: '<div style="padding: 4px 18px 18px 18px;">' +
+							'<p style="margin-bottom: 8px;">Optional message for this user. It will be shown on their next login attempt:</p>' +
+							'<textarea id="rBlockMessageInput" class="form-control" rows="4" placeholder="e.g. You have been suspended for selling at prices below the ones established by the administration."></textarea>' +
+							'<div style="text-align: right; margin-top: 12px;">' +
+							'<button type="button" class="btn btn-secondary waves-effect" onclick="window.rBlockJBox.close();">Cancel</button> ' +
+							'<button type="button" class="btn btn-danger waves-effect" onclick="window.rBlockJBox.submitBlock();">Block</button>' +
+							'</div></div>',
+						onCloseComplete: function() {
+							this.destroy();
 						}
-						$(".bigdrop .select2-search__field").trigger("input");
-						window.rSearchTop = $(".bigdrop .select2-results__options").scrollTop();
-					} else {
+					});
+					window.rBlockJBox.rUserID = rID;
+					window.rBlockJBox.submitBlock = function() {
+						var rMessage = $("#rBlockMessageInput").val();
+						window.rBlockJBox.close();
+						searchAPI("user", window.rBlockJBox.rUserID, "disable", true, rMessage);
+					};
+					window.rBlockJBox.open();
+				} else {
+					$.getJSON("./api?action=reg_user&sub=" + rAction + "&user_id=" + rID + ((rAction == "disable" && rMessage) ? "&message=" + encodeURIComponent(rMessage) : ""), function(data) {
+						if (data.result === true) {
+							if (rAction == "enable") {
+								$.toast("User has been enabled.");
+							} else if (rAction == "disable") {
+								$.toast("User has been disabled.");
+							}
+							$(".bigdrop .select2-search__field").trigger("input");
+							window.rSearchTop = $(".bigdrop .select2-results__options").scrollTop();
+						} else {
+							$.toast("An error occured while processing your request.");
+						}
+					}).fail(function() {
 						$.toast("An error occured while processing your request.");
-					}
-				}).fail(function() {
-					$.toast("An error occured while processing your request.");
-				});
+					});
+				}
 			} else if (rType == "line") {
 				if ((rAction == "kill") && (!rConfirm)) {
 					new jBox("Confirm", {

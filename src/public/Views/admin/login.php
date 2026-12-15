@@ -37,6 +37,17 @@ if (!isset($_SESSION['hash'])) {
         $rReturn = Authenticator::login(RequestManager::getAll(), $rBypassRecaptcha);
         $_STATUS = $rReturn['status'];
 
+        $rBlockMessage = null;
+        if ($_STATUS == STATUS_DISABLED) {
+            $db->query('SELECT `block_message` FROM `users` WHERE `username` = ? AND `status` = 0 LIMIT 1;', RequestManager::getAll()['username']);
+            if ($db->num_rows() === 1) {
+                $rBlockMessage = trim($db->get_row()['block_message'] ?? '');
+                if (0 >= strlen($rBlockMessage)) {
+                    $rBlockMessage = null;
+                }
+            }
+        }
+
         if ($_STATUS != STATUS_SUCCESS) {
         } else {
             if (AuthRepository::getCurrentCode() == 'setup') {
@@ -336,6 +347,10 @@ if (!isset($_SESSION['hash'])) {
                                             <span aria-hidden="true">&times;</span>
                                         </button>
                                         <?= $language::get('login_message_4') ?>
+                                        <?php if (!empty($rBlockMessage)): ?>
+                                        <hr style="border-color: rgba(255,255,255,0.35); margin: 10px 0;">
+                                        <strong><?= htmlspecialchars($rBlockMessage) ?></strong>
+                                        <?php endif; ?>
                                     </div>
                                     <?php break; ?>
                                 <?php
