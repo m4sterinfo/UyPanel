@@ -1,7 +1,29 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-15 (noche 5: **release 2.0.16 publicada** — payload/delta LB con las clases del crontab + SSH keys; main y LB en 2.0.16).
+> cada cambio significativo. Última actualización: 2026-12-18 (**fix visibilidad "Send Message"** — el botón ahora también está en la tabla de Users; feature admin→resellers verificada E2E).
+
+## 🆕 2026-12-18 — Mensajes admin → resellers: verificación E2E + fix visibilidad del botón (commit `7f549490`, desplegado a prod)
+
+**Reporte del usuario**: "no encuentro ninguna sección de mensajes para poder enviarle a los resellers".
+
+**Diagnóstico**: la feature de 2.0.14 SÍ funciona (verificada E2E de punta a punta) pero el botón "Send Message" SOLO existía en el **searchAPI del topbar** (`api.php` case 'search' → cards de usuarios) — NO en la tabla de la página Users (`table.php` case `reg_users`), que es donde el usuario buscaba. Problema de descubribilidad, no de implementación.
+
+**Verificación E2E completa** (usuario QA temporal `qa_msg_admin` id31 + `qa_pkg_test` id17, borrados después):
+1. Login admin por code `uypaneladmin` (URL `/uypaneladmin`; el `7JDEeDMG` de la doc vieja da 404) → POST `login` con username+password.
+2. `api?action=reg_user&sub=message&user_id=N&message=...` → `{"result":true}` + INSERT en `users_messages` (tabla existe, migración 003 aplicada; estaba vacía: 0 mensajes — nunca se usó).
+3. Dashboard reseller → modal `adminMessagesModal` con el mensaje + sender, flag `rUnreadAdminMessages = 1`, auto-open por el JS del footer reseller.
+4. `post?action=mark_messages_read` → `read_at` seteado (no re-aparece). ✓
+5. **Fix** (commit `7f549490`): `table.php` reg_users — ítem "Send Message" en el dropdown (group_buttons=1) y botón sobre mdi-email-outline (individual), solo para filas `is_reseller`, llamando a la MISMA `sendMessage()` del footer admin (ya definida, disponible en todas las páginas). Desplegado a prod (`install` a /home/uypanel + chown uypanel).
+6. **Verificado en navegador real** (login QA admin): tabla Users → menú ≡ de la fila `jreseller` → "Send Message" visible entre "Adjust Credits" y "Edit" → modal "Send message to jreseller" abre con textarea + Cancel/Send. Filas NO-reseller NO muestran el ítem. No se envió mensaje real a resellers de prod (side-effect evitado; Cancel).
+
+**Gotchas de la sesión**:
+- El login admin es username+password (no solo el code de la URL); para pruebas E2E crear usuario QA en grupo 1 con `crypt($pw, '$6$rounds=20000$uypanel$')` (binario php requiere sudo, permisos 770).
+- `/table` exige header `X-Requested-With` + params DataTable (`draw`, `start`, `length`, `search[value]`) — sin ellos responde vacío.
+- QA leftovers de sesiones anteriores borrados: `qa_pkg_test` (17), `qa_res_g4` (19), `qa_admin_test` (18) — sin líneas ni sub-usuarios asociados (verificado antes de borrar). Quedan solo usuarios reales (jadmin4407, jreseller, jsreseller, jsubreseller, amecatest2026).
+- El estilo de botones individual (group_buttons=0) no se probó en navegador (requeriría togglear el setting en prod); el código es simétrico al dropdown verificado y pasa php -l.
+
+**Pendiente**: entra en la próxima release (bump cuando el usuario decida); el delta debe llevar `table.php`.
 
 ## 🆕 2026-12-15 (noche 5b) — Release 2.0.16 publicada (la garantía para futuros LBs)
 
