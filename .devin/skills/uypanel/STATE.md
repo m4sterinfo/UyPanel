@@ -1,7 +1,26 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-18 (**popup "Line Created" verificado E2E en ambos paneles** + fix sesión huérfana).
+> cada cambio significativo. Última actualización: 2026-12-18 (3: **popup Line Created verificado en TODOS los roles/flujos** + blindaje try/catch; el síntoma del usuario queda acotado a su navegador).
+
+## 🆕 2026-12-18 (3) — Popup "Line Created": verificado en reseller Y super reseller (wizard completo) + blindaje (commit `517d1e57`, desplegado)
+
+**Reporte del usuario**: con resellers y super resellers, al dar "Purchase" no aparece popup, "se queda como si no hiciera nada", pero las líneas SÍ se crean.
+
+**Verificación exhaustiva en navegador real** (QA `qa_popup_res` g2 / `qa_super_res` g3 + `qa_sub_res`, todos borrados con sus 5 líneas):
+1. Reseller g2 wizard completo (Details→Next→Restrictions→Next→Review→Purchase) HTTP → **modal ✓**, 0 errores JS.
+2. Super reseller g3 (con campo Owner por tener sub-resellers) wizard completo HTTP → **modal ✓**.
+3. Super reseller por **HTTPS panel.orbeplay.store** wizard completo → **modal ✓**.
+4. Super reseller asignando Owner = sub-reseller → **modal ✓**.
+5. Trial/demo (`line?trial=1`) → **modal ✓**. Copy Data → clipboard + toast ✓.
+6. Backend curl: JSON con `line` en ambos paneles ✓. Ficheros prod = repo ✓.
+7. **Handlers de submit en el form: 2** (Parsley `onSubmitValidate` + el propio de la app) — benigno, 1 solo POST por clic (verificado: 1 línea por clic).
+
+**Causa del síntoma del usuario acotada a su navegador**: el POST crea la línea y la respuesta llega, pero el modal no se muestra en SU entorno (extensión, viewport, etc.). La caché HTTP es improbable (el panel manda `Cache-Control: no-store, no-cache, must-revalidate`).
+
+**Blindaje aplicado** (commit `517d1e57`, admin `post.php` + reseller `post.scripts.php`): `callbackForm` ahora llama a `showLineCredentialsModal` dentro de try/catch — si el modal falla en el cliente, `console.error` + `navigate(rData.location)` (flujo normal visible) en vez de botón muerto. Regression test: modal sigue apareciendo ✓.
+
+**Pendiente**: que el usuario pruebe con recarga forzada / ventana incógnito; si falla, F12 → Console al dar Purchase y mandar el error en rojo (con el blindaje, además, verá la navegación normal aunque el modal falle).
 
 ## 🆕 2026-12-18 (2) — Popup "Line Created": funciona en ambos paneles (verificado en navegador real) + fix sesión huérfana (commit `b4d587e7`, desplegado)
 
