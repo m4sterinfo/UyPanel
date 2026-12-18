@@ -1,7 +1,30 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-18 (**fix visibilidad "Send Message"** — el botón ahora también está en la tabla de Users; feature admin→resellers verificada E2E).
+> cada cambio significativo. Última actualización: 2026-12-18 (**popup "Line Created" verificado E2E en ambos paneles** + fix sesión huérfana).
+
+## 🆕 2026-12-18 (2) — Popup "Line Created": funciona en ambos paneles (verificado en navegador real) + fix sesión huérfana (commit `b4d587e7`, desplegado)
+
+**Reporte del usuario**: "el popup con el botón de copiar los datos de nuevas líneas o demos no aparece".
+
+**Verificación E2E en navegador REAL** (usuarios QA `qa_popup_admin` id34 / `qa_popup_res` id33, borrados con sus 5 líneas de prueba):
+1. **Admin** (`/uypaneladmin/line`): crear línea → modal "Line Created" con plantilla española (Bienvenido/Usuario/Contraseña/Servidor/M3U/Vencimiento) ✓ → **Copy Data** → clipboard + toast "Line data copied to clipboard." ✓
+2. **Reseller** (`/uyresellers/line`): crear línea → modal ✓ (mismo contenido)
+3. **Reseller DEMO/trial** (`/uyresellers/line?trial=1`): crear demo → modal ✓
+4. Backend curl: ambos POST (`post.php?action=line`) devuelven `{"result":true,...,"line":{username,password,exp_date}}` ✓. Los ficheros prod = repo (diff limpio).
+
+**Causas probables de que el usuario no lo vea** (a confirmar con él):
+- **Caché del navegador**: el JS del popup va inline en el HTML de la página `line`; una copia cacheada previa al despliegue (2026-12-15) no lo tiene → pedir Ctrl+Shift+R.
+- **Está EDITANDO en vez de CREAR**: el popup es SOLO en creación (por diseño, `!isset($rData['edit'])`); editar/reactivar una línea existente nunca lo muestra.
+- El formulario admin no usa package (setea exp_date directo); el reseller sí (package + créditos).
+
+**Bug REAL encontrado y arreglado de paso — sesión huérfana**: si un usuario era BORRADO con sesión activa, `getRegisteredUserById()` devolvía null y el bootstrap dereferenciaba `$rUserInfo` antes del check de validez → `Translator::setLanguage(null)` = TypeError fatal → **TODAS las páginas del panel en blanco (HTTP 200 vacío)**, sin redirect al login. Reproducido (fue lo que rompió mi primera pasada de pruebas al borrar el QA user con sesión viva). Fix (commit `b4d587e7`): check `!$rUserInfo` inmediato tras la consulta en los 3 bootstraps (`infrastructure/bootstrap/admin_functions_fc.php` — el que usa el front controller, `infrastructure/bootstrap/reseller_functions.php`, y el legacy `public/Views/admin/functions.php`) → destroySession + redirect al login. Verificado: sesión huérfana admin y reseller ahora 302 → /index.
+
+**Gotchas nuevos**:
+- El front controller carga `infrastructure/bootstrap/admin_functions_fc.php`, NO `public/Views/admin/functions.php` (ese es legacy para invocación directa); arreglar siempre AMBOS.
+- Opcache revalida cada 2s: un test inmediato tras `install` puede servir el fichero viejo (retry tras 3s).
+- La sesión PHP guarda el user_id en `$_SESSION['hash']` (admin) / `$_SESSION['reseller']` (reseller) — re-crear el usuario con el MISMO id restaura la sesión del navegador (útil para pruebas).
+- El login admin/reseller es username+password; el code de la URL solo elige el panel. Para QA: `crypt($pw, '$6$rounds=20000$uypanel$')` + columna `lang='en'` (si falta, TypeError de setLanguage — el bug de arriba).
 
 ## 🆕 2026-12-18 — Mensajes admin → resellers: verificación E2E + fix visibilidad del botón (commit `7f549490`, desplegado a prod)
 
