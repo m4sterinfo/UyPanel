@@ -152,6 +152,30 @@ journalctl -u uypanel -f
     UI no puede matar el proceso y lanzaría una migración CONCURRENTE.
   - El bloque de servers preserva el main local también en la ruta full (no wizard):
     los importados entran con `is_main=0` y el main local se conserva.
+- **Gotchas de sesión y UI (2.0.17, ver STATE.md)**:
+  - **Sesión huérfana**: si un usuario es BORRADO con sesión activa, el bootstrap
+    dereferenciaba `$rUserInfo` (null) antes del check de validez →
+    `setLanguage(null)` = TypeError fatal → TODAS las páginas en blanco (HTTP 200
+    vacío). Fix en los 3 bootstraps (`infrastructure/bootstrap/admin_functions_fc.php`
+    — el que usa el front controller —, `infrastructure/bootstrap/reseller_functions.php`
+    y el legacy `public/Views/admin/functions.php`): check `!$rUserInfo` inmediato
+    tras la consulta → destroySession + redirect al login. Arreglar SIEMPRE ambos
+    bootstraps (FC y legacy).
+  - El login admin/reseller es username+password (el code de la URL solo elige el
+    panel). Para QA E2E: crear usuario con `crypt($pw, '$6$rounds=20000$uypanel$')`
+    (binario php requiere sudo, permisos 770) + columna `lang='en'` (si falta,
+    TypeError de setLanguage). La sesión guarda el user_id en
+    `$_SESSION['hash']`/`$_SESSION['reseller']` — re-crear el usuario con el MISMO
+    id restaura la sesión del navegador.
+  - **Popup "Line Created"** (post-creación de línea/demo con Copy Data): solo en
+    CREACIÓN (no edit). Verificado en ambos paneles y roles (reseller g2, super
+    reseller g3 con Owner=sub-reseller, HTTP y HTTPS, trial). `callbackForm`
+    llama al modal dentro de try/catch: si falla en el cliente, console.error +
+    navegación normal (no botón muerto).
+  - **Mensajes admin → resellers** (`users_messages`): botón "Send Message" en la
+    TABLA de users (menú ≡ / botón sobre, solo filas is_reseller) Y en el
+    searchAPI del topbar. El reseller ve los no leídos en un modal auto-open en
+    cada página (mark-on-read). El login admin es por code `uypaneladmin`.
 
 ## Entorno de producción (servidor actual)
 
@@ -161,15 +185,15 @@ journalctl -u uypanel -f
   nginx_rtmp exige GLIBC 2.38). El instalador rechaza el resto y `bin/distros/`
   solo lleva `debian_13` + `ubuntu_24`. Un LB en Ubuntu viejo → reinstalar en
   Debian 13/Ubuntu 24.04.
-- UyPanel 2.0.9 (base original 2.0.1) instalado en `/home/uypanel` (nginx 1.30.6 en 80/443,
+- UyPanel 2.0.17 (base original 2.0.1) instalado en `/home/uypanel` (nginx 1.30.6 en 80/443,
   nginx_rtmp 1.30.6, 4 pools php-fpm 8.3.36, **Valkey 9.1.3** en 6379 con auth,
   MariaDB 11.8.9 — 11.8.10 pendiente de mirror; ffmpeg activo 8.0). Binarios de
   prod = payload limpio (sin strings del proyecto original, swap 2026-11-16).
   Contrato nginx↔PHP: **`UY_SCOPE`/`UY_CODE`/`UY_API`** (fallback `XC_*` legacy
   hasta fase 2 — ver STATE.md).
 - Base de datos migrada desde XUI (27,672 líneas, 240,557 streams)
-- Acceso admin: `http://198.27.81.133/7JDEeDMG` (código tras la reinstalación
-  limpia del 2026-11-04; el `x9access9x` anterior murió con la BD vieja)
+- Acceso admin: `http://198.27.81.133/uypaneladmin` (código actual `uypaneladmin`;
+  el `7JDEeDMG` de la doc vieja murió con la BD antigua — verificado 2026-12-18)
 - Credenciales MariaDB: `/home/debian/credentials.txt` (BD: `uypanel`) (NO commitear nunca)
 - Binarios nativos Debian 13 (PHP 8.3.36 hardened, nginx/nginx_rtmp 1.30.6 estáticos).
   El instalador (desde 2.0.3) instala sus deps runtime: `libcurl3t64-gnutls` +
@@ -330,7 +354,12 @@ journalctl -u uypanel -f
   fix crítico de streaming tras reboot de máquina — el startup como root
   recreaba tmp/cache root-owned y el cache engine fallaba en silencio → 404
   anti-probe en todo el streaming; StartupCommand ahora chown-ea tmp/ a
-  uypanel; fix del Makefile: hashes.md5 deduplicado + hash de UyPanel.zip).
+  uypanel; fix del Makefile: hashes.md5 deduplicado + hash de UyPanel.zip),
+  2.0.17 (2026-12-18: botón "Send Message" en la tabla de users para resellers
+  (solo estaba en el searchAPI del topbar); fix sesión huérfana — usuario
+  borrado con sesión activa daba 500 vacío en todo el panel, ahora cierra
+  sesión y redirige al login; popup "Line Created" blindado con try/catch —
+  si el modal falla en el cliente, navegación normal en vez de botón muerto).
 - **Historial git reescrito (2026-11-16)**: autoría unificada a m4sterinfo +
   mensajes purgados en los 4 repos (git-filter-repo; bundles de rollback en
   `/home/debian/history_rewrite_backup/`). Los SHAs viejos NO existen —

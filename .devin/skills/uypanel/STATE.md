@@ -1,7 +1,13 @@
 # UyPanel — Estado del proyecto (documento vivo)
 
 > Este archivo lo mantiene el agente (vía skill `uypanel`). Se actualiza tras
-> cada cambio significativo. Última actualización: 2026-12-18 (3: **popup Line Created verificado en TODOS los roles/flujos** + blindaje try/catch; el síntoma del usuario queda acotado a su navegador).
+> cada cambio significativo. Última actualización: 2026-12-18 (4: **release 2.0.17 publicada** — Send Message en tabla + fix sesión huérfana + popup blindado; main y LB sincronizados).
+
+## 🆕 2026-12-18 (4) — Release 2.0.17 publicada
+
+**Contenido** (3 commits de código): `7f549490` (Send Message en la tabla de users), `b4d587e7` (fix sesión huérfana — 3 bootstraps), `517d1e57` (popup Line Created con try/catch). Skill/AGENTS.md/STATE.md actualizados; código de acceso admin corregido en SKILL.md (`uypaneladmin`, el `7JDEeDMG` de la doc vieja da 404).
+
+**Protocolo ejecutado**: bump `AppConfig` 2.0.17 antes del push ✓ → push main ✓ → `gh release create 2.0.17` sin assets (CI arma y sube los 5) ✓ → CI verde ✓ → delta main y LB auditados (md5 -c hashes.md5, versión interna 2.0.17, ficheros del fix presentes) ✓ → changelog.json en UyPanel_Update ✓ → AppConfig desplegado a prod + `console.php update post-update` (sincroniza `servers.uypanel_version`, regen codes, señal al LB si auto_update_lbs) ✓. Los demás servidores clonados (LBs) reciben el delta por su `cron:update` + señal.
 
 ## 🆕 2026-12-18 (3) — Popup "Line Created": verificado en reseller Y super reseller (wizard completo) + blindaje (commit `517d1e57`, desplegado)
 
