@@ -250,11 +250,10 @@ class StatusCommand implements CommandInterface {
 			echo "Disabling failed write lock on Redis\n\n";
 		}
 
-		if (stripos($rConfig, "\nserver-threads") === false) {
-			$rWrite = true;
-			$rConfig .= "\nserver-threads 4\nserver-thread-affinity true";
-			echo "Enabling multithreading on Redis\n\n";
-		}
+		// NOTA: las directivas server-threads/server-thread-affinity son
+		// EXCLUSIVAS de KeyDB e IMPIDEN arrancar Valkey 9.x (fork actual,
+		// ver release 2.0.7). No se re-añaden aquí: hacerlo rompía Valkey
+		// en cada `status 1` posterior a un reinicio del servicio.
 
 		$rPassword = trim(explode("\n", explode("\nrequirepass ", $rConfig)[1])[0]);
 
