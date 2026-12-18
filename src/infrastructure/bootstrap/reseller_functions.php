@@ -20,6 +20,15 @@ if ($rMobile) {
 if (isset($_SESSION['reseller'])) {
 	$rUserInfo = UserRepository::getRegisteredUserById($_SESSION['reseller']);
 
+	// Sesión huérfana (usuario borrado con sesión activa): cerrar sesión
+	// ANTES de dereferenciar $rUserInfo (setLanguage(null) = TypeError fatal).
+	if (!$rUserInfo) {
+		destroySession('reseller');
+		header('Location: ./index');
+
+		exit();
+	}
+
 	if (strlen($rUserInfo['timezone']) > 0) {
 		date_default_timezone_set($rUserInfo['timezone']);
 	}
