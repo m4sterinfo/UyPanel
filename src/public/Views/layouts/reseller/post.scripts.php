@@ -58,7 +58,12 @@ function submitForm(rType, rData, rCallback=callbackForm) {
 function callbackForm(rData) {
     if (rData.location) {
         if (rData.line) {
-            showLineCredentialsModal(rData.line, rData.location);
+            try {
+                showLineCredentialsModal(rData.line, rData.location);
+            } catch (rError) {
+                console.error("Line Created popup failed:", rError);
+                navigate(rData.location);
+            }
             return;
         }
         if (rData.reload) {

@@ -53,7 +53,12 @@ if (1 < $rICount) { ?>
 		function callbackForm(rData) {
 			if (rData.location) {
 				if (rData.line) {
-					showLineCredentialsModal(rData.line, rData.location);
+					try {
+						showLineCredentialsModal(rData.line, rData.location);
+					} catch (rError) {
+						console.error("Line Created popup failed:", rError);
+						navigate(rData.location);
+					}
 					return;
 				}
 				if (self !== top) {
