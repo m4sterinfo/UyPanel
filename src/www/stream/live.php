@@ -53,6 +53,13 @@ if (isset($rRequest["token"])) {
     generateError("NO_TOKEN_SPECIFIED");
 }
 
+// Circuit breaker anti-colapso: con el server saturado (tormenta de
+// reconexiones) se rechazan conexiones NUEVAS en vez de morir por OOM.
+if (OverloadGuard::tripped($rSettings)) {
+    DatabaseLogger::clientLog($rStreamID, intval($rUserInfo["id"] ?? 0), "SERVER_OVERLOADED", $rIP);
+    generateError("SERVER_OVERLOADED");
+}
+
 if (!in_array($rExtension, array('ts', 'm3u8'))) {
     $rExtension = $rSettings["api_container"];
 }

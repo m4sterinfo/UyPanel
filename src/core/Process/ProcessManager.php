@@ -246,6 +246,28 @@ class ProcessManager {
         return getmypid();
     }
 
+    /**
+     * Línea de daemons.sh para el pool dedicado del panel (panel.conf).
+     *
+     * Los generadores de pools (StartupCommand, RootSignalsCronJob
+     * set_services, BalancerCommand) reconstruyen daemons.sh solo con los
+     * pools N.conf — sin esta línea, un set_services posterior dejaría de
+     * arrancar el pool del panel y el admin daría 502. El bloque va
+     * protegido con un if de existencia: en LBs/proxies sin panel.conf es
+     * un no-op.
+     *
+     * @return string Bloque bash a añadir al final de daemons.sh
+     */
+    public static function panelPoolScriptLine() {
+        if (!file_exists(MAIN_HOME . 'bin/php/etc/panel.conf')) {
+            return '';
+        }
+
+        return 'if [ -f ' . MAIN_HOME . "bin/php/etc/panel.conf ]; then\n"
+            . 'start-stop-daemon --start --quiet --pidfile ' . MAIN_HOME . 'bin/php/sockets/panel.pid --exec ' . MAIN_HOME . 'bin/php/sbin/php-fpm -- --daemonize --fpm-config ' . MAIN_HOME . "bin/php/etc/panel.conf\n"
+            . "fi\n";
+    }
+
     // ───────────────────────────────────────────────────────────
     //  Cron Lock Management
     // ───────────────────────────────────────────────────────────

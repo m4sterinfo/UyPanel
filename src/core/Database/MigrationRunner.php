@@ -5,6 +5,10 @@ class MigrationRunner {
 	public static function run($db): void {
 		echo "Migrations\n------------------------------\n";
 
+		// Las migraciones (ALTER sobre tablas grandes) no deben morir por el
+		// límite global max_statement_time.
+		$db->query('SET SESSION max_statement_time = 0;');
+
 		$db->query("CREATE TABLE IF NOT EXISTS `migrations` (
 			`id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
 			`migration` VARCHAR(255) NOT NULL UNIQUE,

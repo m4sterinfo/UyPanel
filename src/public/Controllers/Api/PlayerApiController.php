@@ -81,7 +81,9 @@ class PlayerApiController {
 			}
 		}
 
-		ini_set('memory_limit', -1);
+		// Límite finito: un request monstruo muere solo en vez de comerse la
+		// RAM del servidor (tormenta de get_live_streams simultáneos).
+		ini_set('memory_limit', '1024M');
 
 		if ($rUserInfo) {
 			$this->deny = false;

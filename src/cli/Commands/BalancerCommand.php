@@ -309,7 +309,7 @@ class BalancerCommand implements CommandInterface {
 			}
 			$rNewBalance .= '}';
 			$rTmpPath = TMP_PATH . md5(time() . 'daemons.sh');
-			file_put_contents($rTmpPath, $rNewScript);
+			file_put_contents($rTmpPath, $rNewScript . ProcessManager::panelPoolScriptLine());
 			$this->sendFileSSH($rConn, $rTmpPath, MAIN_HOME . 'bin/daemons.sh');
 			$rTmpPath = TMP_PATH . md5(time() . 'balance.conf');
 			file_put_contents($rTmpPath, $rNewBalance);

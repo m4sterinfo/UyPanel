@@ -176,6 +176,36 @@ journalctl -u uypanel -f
     TABLA de users (menú ≡ / botón sobre, solo filas is_reseller) Y en el
     searchAPI del topbar. El reseller ve los no leídos en un modal auto-open en
     cada página (mark-on-read). El login admin es por code `uypaneladmin`.
+- **Gotchas anti-colapso (2.0.19, ver STATE.md 2026-12-18 (6))**:
+  - **Arquitectura anti-colapso**: circuit breaker `OverloadGuard` en
+    live/vod/timeshift (rechaza conexiones NUEVAS si load>24 o RAM libre<2GB —
+    settings `overload_*`), pool php-fpm dedicado al panel (`panel.conf`,
+    socket `panel.sock`, codes/*.conf apuntan directo al socket — inmune a los
+    regens de balance.conf), `pm.max_children=400`/pool (techo 1600 workers),
+    `rlimit_files=16384`, KILL QUERY de SELECTs atascadas en `cron:root_mysql`
+    (settings `mysql_query_kill`, excluye mysqldump/INFORMATION_SCHEMA, tope
+    10/ciclo, NUNCA KILL CONNECTION), `max_statement_time=300` + slow log en
+    MariaDB, `mysql_sleep_kill=3600`, runtime de cron por clase
+    (`CronTrait::cronMaxRuntime()` — MÉTODO, no propiedad: redefinir una
+    propiedad de trait con otro valor es fatal), Valkey `maxmemory 2gb` +
+    `volatile-lru`, monitor de tmpfs >90% en TmpCronJob.
+  - **USR2 a php-fpm NO reinicia los masters** (mueren y tardan ~2 min en
+    volver vía service/watchdog; nginx intacto). Para cambiar configs de
+    pools: `systemctl restart uypanel` en ventana baja.
+  - **Runner de migraciones**: parte el SQL por `;` y SALTA cualquier
+    statement que empiece por `--` (los comentarios van al final del
+    archivo); verifica con `SHOW COLUMNS` tras aplicar.
+  - **Crons leen settings de la CACHÉ** (tmp/cache/settings): un UPDATE
+    directo de settings tarda hasta 5 min en verse; regenerar caché para
+    probar.
+  - **PROCESSLIST y privilegios**: el panel user solo ve SUS threads sin
+    `GRANT PROCESS ON *.*` (concedido 2026-12-18); KILL de threads ajenos
+    requiere SUPER (a propósito NO concedido — las queries de root son
+    intocables por el panel).
+  - **Valkey caído silenciosamente**: con `redis_handler=0` nadie nota que
+    Valkey murió; verificar `valkey-cli ping` tras cualquier reinicio del
+    service. El redis.conf de prod no debe llevar directivas KeyDB
+    (`server-threads`, `server-thread-affinity`).
 
 ## Entorno de producción (servidor actual)
 

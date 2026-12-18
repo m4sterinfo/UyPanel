@@ -536,7 +536,7 @@ class RootSignalsCronJob implements CommandInterface {
                                 $rNewBalance .= '    server unix:' . MAIN_HOME . 'bin/php/sockets/' . $i . '.sock;' . "\n";
                                 file_put_contents(MAIN_HOME . 'bin/php/etc/' . $i . '.conf', str_replace('#PATH#', MAIN_HOME, str_replace('#ID#', $i, $rTemplate)));
                             }
-                            file_put_contents(MAIN_HOME . 'bin/daemons.sh', $rNewScript);
+                            file_put_contents(MAIN_HOME . 'bin/daemons.sh', $rNewScript . ProcessManager::panelPoolScriptLine());
                             file_put_contents(MAIN_HOME . 'bin/nginx/conf/balance.conf', $rNewBalance . '}');
                             shell_exec('sudo chown uypanel:uypanel ' . MAIN_HOME . 'bin/php/etc/*');
                             if ($rData['reload']) {

@@ -12,6 +12,18 @@ trait CronTrait {
     protected $rIdentifier;
 
     /**
+     * Runtime máximo del cron en segundos antes de que la siguiente
+     * invocación lo considere atascado y lo mate (SIGKILL) para tomar el
+     * lock. Default 1800 (30 min). Los crons legítimamente largos (EPG,
+     * backups, update, cache_engine force, providers) lo sobreescriben
+     * con este método (las propiedades de trait no se pueden redefinir
+     * con otro valor — fatal "definition differs").
+     */
+    protected function cronMaxRuntime(): int {
+        return 1800;
+    }
+
+    /**
           * Comprobar que el proceso corre como usuario uypanel.
      */
     protected function assertRunAsUyPanel(): bool {
@@ -49,7 +61,7 @@ trait CronTrait {
         $this->rIdentifier = CRONS_TMP_PATH . md5(
             Encryption::generateUniqueCode(SettingsManager::getAll()['live_streaming_pass']) . static::class
         );
-        ProcessManager::acquireCronLock($this->rIdentifier);
+        ProcessManager::acquireCronLock($this->rIdentifier, $this->cronMaxRuntime());
     }
 
     /**

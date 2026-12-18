@@ -38,6 +38,24 @@ class RootMysqlCronJob implements CommandInterface {
             }
         }
 
+        // KILL QUERY de SELECTs atascadas (estilo LoadGuard): solo la query,
+        // NUNCA la conexión (los pools de los LBs no se tocan). Se excluyen
+        // las propias, las de mysqldump (SELECT /*!40001 SQL_NO_CACHE */) y
+        // las internas de INFORMATION_SCHEMA. Tope 10 por ciclo.
+        $rQueryKill = intval(SettingsManager::getAll()['mysql_query_kill'] ?? 0);
+        if ($rQueryKill > 0) {
+            $db->query("SELECT `ID`, `TIME`, LEFT(`INFO`, 200) AS `q` FROM `INFORMATION_SCHEMA`.`PROCESSLIST` WHERE `COMMAND` = 'Query' AND `TIME` > ? AND `ID` != CONNECTION_ID() AND `INFO` IS NOT NULL AND `INFO` LIKE 'SELECT%' AND `INFO` NOT LIKE '%SQL_NO_CACHE%' AND `INFO` NOT LIKE '%INFORMATION_SCHEMA%' ORDER BY `TIME` DESC LIMIT 20;", $rQueryKill);
+            $rKilledQueries = 0;
+            foreach ($db->get_rows() as $rRow) {
+                if ($rKilledQueries >= 10) {
+                    break;
+                }
+                echo 'Killing stuck query (ID ' . $rRow['ID'] . ', ' . intval($rRow['TIME']) . "s): " . substr($rRow['q'], 0, 120) . "\n";
+                $db->query('KILL QUERY ?;', $rRow['ID']);
+                $rKilledQueries++;
+            }
+        }
+
         $db->query('SELECT MAX(`date`) AS `date` FROM `mysql_syslog`;');
         $rMaxTime = intval($db->get_row()['date']);
 

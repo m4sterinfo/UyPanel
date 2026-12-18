@@ -5,6 +5,11 @@ require_once __DIR__ . '/../CronTrait.php';
 class CacheEngineCronJob implements CommandInterface {
     use CronTrait;
 
+    /** Runtime máximo: 6h (import EPG/dump/payload/force pueden ser largos) */
+    protected function cronMaxRuntime(): int {
+        return 21600;
+    }
+
     private $rPID;
     private $rSplit = 10000;
     private $rThreadCount;

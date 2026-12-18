@@ -40,6 +40,12 @@ if (isset($rRequest['token'])) {
 	generateError('NO_TOKEN_SPECIFIED');
 }
 
+// Circuit breaker anti-colapso (ver streaming/Protection/OverloadGuard.php)
+if (OverloadGuard::tripped($rSettings)) {
+	DatabaseLogger::clientLog($rStreamID, intval($rUserInfo['id'] ?? 0), 'SERVER_OVERLOADED', $rIP);
+	generateError('SERVER_OVERLOADED');
+}
+
 if ($rSettings['use_buffer'] == 0) {
 	header('X-Accel-Buffering: no');
 }

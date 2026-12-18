@@ -57,6 +57,19 @@ class TmpCronJob implements CommandInterface {
             }
         }
 
+        // Guard anti-colapso: si el tmpfs de /home/uypanel/tmp se queda sin
+        // espacio, la caché de streaming y los logs dejan de escribirse
+        // (404 CACHE_INCOMPLETE masivo). Aviso temprano al log del panel.
+        $rTmpFree = @disk_free_space(TMP_PATH);
+        $rTmpTotal = @disk_total_space(TMP_PATH);
+        if ($rTmpFree !== false && $rTmpTotal !== false && $rTmpTotal > 0) {
+            $rTmpUsedPerc = round((1 - ($rTmpFree / $rTmpTotal)) * 100, 1);
+            if ($rTmpUsedPerc >= 90) {
+                FileLogger::log('tmpfs', 'TMP filesystem is ' . $rTmpUsedPerc . '% full (' . round($rTmpFree / 1048576) . ' MB free) — streaming cache writes may fail', 'tmpfs_usage', 0);
+                echo 'WARNING: TMP filesystem ' . $rTmpUsedPerc . "% full\n";
+            }
+        }
+
         clearstatcache();
         @unlink($this->rIdentifier);
 

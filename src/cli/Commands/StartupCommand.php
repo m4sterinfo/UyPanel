@@ -54,7 +54,7 @@ class StartupCommand implements CommandInterface {
 				file_put_contents(MAIN_HOME . 'bin/php/etc/' . $i . '.conf', str_replace('#PATH#', MAIN_HOME, str_replace('#ID#', $i, $rTemplate)));
 			}
 			$rNewBalance .= '}';
-			file_put_contents(MAIN_HOME . 'bin/daemons.sh', $rNewScript);
+			file_put_contents(MAIN_HOME . 'bin/daemons.sh', $rNewScript . ProcessManager::panelPoolScriptLine());
 			exec('chmod 0771 ' . MAIN_HOME . 'bin/daemons.sh');
 			exec('sudo chown uypanel:uypanel ' . MAIN_HOME . 'bin/daemons.sh');
 			exec('sudo chown uypanel:uypanel ' . MAIN_HOME . 'bin/php/etc/*');

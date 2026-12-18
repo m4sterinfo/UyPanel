@@ -80,4 +80,5 @@ $rErrorCodes = array(
     'SUBTITLE_DOESNT_EXIST'    => "Subtitle file doesn't exist.",
     'NO_SERVERS_AVAILABLE'     => 'No servers are currently available for this stream.',
     'PROXY_ACCESS_DENIED'      => 'You cannot access this stream directly while proxy is enabled.',
+    'SERVER_OVERLOADED'        => 'Server is under heavy load, please retry in a few seconds.',
 );

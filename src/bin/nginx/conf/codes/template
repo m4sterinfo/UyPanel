@@ -10,7 +10,7 @@ location ^~ /#CODE# {
         limit_req zone=one burst=#BURST# nodelay;
         try_files $uri @fc_#CODE#;
         fastcgi_index index.php;
-        fastcgi_pass php;
+        fastcgi_pass unix:/home/uypanel/bin/php/sockets/panel.sock;
         include fastcgi_params;
         fastcgi_buffering on;
         fastcgi_buffers 96 32k;
@@ -24,7 +24,7 @@ location ^~ /#CODE# {
 
 location @fc_#CODE# {
     fastcgi_index index.php;
-    fastcgi_pass php;
+    fastcgi_pass unix:/home/uypanel/bin/php/sockets/panel.sock;
     include fastcgi_params;
     fastcgi_param SCRIPT_FILENAME /home/uypanel/public/index.php;
     fastcgi_param SCRIPT_NAME /public/index.php;
