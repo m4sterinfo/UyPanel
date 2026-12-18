@@ -315,7 +315,26 @@ journalctl -u uypanel -f
      `update.tar.gz` + `hashes.md5`, verificar MD5, listar el tar y confirmar que
      `AppConfig.php` dentro dice la versión nueva.
   5. Actualizar `UyPanel_Update/changelog.json` (entrada de la versión nueva) —
-     el popup de update del panel la lee de ahí.
+     el popup de update del panel la lee de ahí. **Gotchas del changelog
+     (caso 2.0.17 — error recurrente, ya pasó con <2.0.6 y con 2.0.15)**:
+     - El repo local `/home/debian/UyPanel_Update` puede estar DESACTUALIZADO y
+       `git pull` falla EN SILENCIO si la rama no tiene upstream tracking
+       ("no upstream branch" / pull no-op) → se commitea sobre base vieja → el
+       push rebota (non-fast-forward). ANTES de editar, sincronizar y VERIFICAR:
+       ```bash
+       git -C /home/debian/UyPanel_Update fetch origin
+       git -C /home/debian/UyPanel_Update branch --set-upstream-to=origin/main main 2>/dev/null
+       git -C /home/debian/UyPanel_Update pull
+       git -C /home/debian/UyPanel_Update log --oneline -1   # debe == origin/main
+       ```
+     - Verificar que NO haya huecos de versiones (una entrada por release, de
+       2.0.1 a la nueva, newest-first):
+       ```bash
+       python3 -c "import json; print([e['version'] for e in json.load(open('/home/debian/UyPanel_Update/changelog.json'))])"
+       ```
+     - Validar el JSON antes de commitear (`python3 -m json.tool changelog.json`)
+       y pushear inmediatamente (verificar que el push sale: `git log
+       --oneline origin/main -1` tras el push).
   6. **El CI REEMPLAZA los assets subidos a mano**: al publicar la release,
      `Build Release Assets` re-construye TODO desde el tag y sobreescribe los
      assets (caso 2.0.10: subí los assets con `gh release create ... <files>` y
@@ -323,6 +342,13 @@ journalctl -u uypanel -f
      equivalente). Opciones: crear la release SIN assets y dejar que el CI los
      suba, o subirlos a mano y auditar los DEFINITIVOS tras el run del CI.
      Auditar SIEMPRE los assets finales descargándolos del release.
+  7. **Sincronizar prod y verificar**: desplegar `AppConfig.php` a
+     `/home/uypanel/core/Config/` + `sudo /home/uypanel/bin/php/bin/php
+     /home/uypanel/console.php update post-update` (sincroniza
+     `servers.uypanel_version`, regen codes, señal a los LBs si
+     `auto_update_lbs=1`). Verificar en BD: main y LBs con la versión nueva y
+     `status=1` (el LB tarda ~1-2 min en aplicar el delta tras la señal;
+     status=5 = aplicando). Los LBs sin señal lo hacen por su `cron:update`.
 - Releases: 2.0.1 (2026-11-02), 2.0.2, 2.0.3 (2026-11-14: fix instalador —
   `libcurl3t64-gnutls` + `libsodium23` faltantes causaban 502 en servers
   nuevos; política de SO en docs: Debian 13 recomendado, Ubuntu 22.04 y

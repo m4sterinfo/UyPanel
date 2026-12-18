@@ -9,6 +9,8 @@
 
 **Protocolo ejecutado**: bump `AppConfig` 2.0.17 antes del push ✓ → push main ✓ → `gh release create 2.0.17` sin assets (CI arma y sube los 5) ✓ → CI verde ✓ → delta main y LB auditados (md5 -c hashes.md5, versión interna 2.0.17, ficheros del fix presentes) ✓ → changelog.json en UyPanel_Update ✓ → AppConfig desplegado a prod + `console.php update post-update` (sincroniza `servers.uypanel_version`, regen codes, señal al LB si auto_update_lbs) ✓. Los demás servidores clonados (LBs) reciben el delta por su `cron:update` + señal.
 
+**Lección del changelog (blinda el checklist del SKILL.md, paso 5)**: el changelog estaba atrasado (2.0.15 se saltó en su día) Y el repo local de UyPanel_Update estaba desactualizado — el `git pull` inicial fue un no-op silencioso (rama sin upstream tracking) → commiteé sobre base vieja → push rebotó (non-fast-forward) → reset + upstream + pull + re-aplicar solo lo faltante. En el futuro: fetch + set-upstream + pull + verificar `git log origin/main -1` == HEAD ANTES de editar, verificar que no haya huecos de versiones, y pushear inmediatamente.
+
 ## 🆕 2026-12-18 (3) — Popup "Line Created": verificado en reseller Y super reseller (wizard completo) + blindaje (commit `517d1e57`, desplegado)
 
 **Reporte del usuario**: con resellers y super resellers, al dar "Purchase" no aparece popup, "se queda como si no hiciera nada", pero las líneas SÍ se crean.
