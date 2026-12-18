@@ -3948,6 +3948,7 @@ if ($rType == "lines") {
                         if (Authorization::check("adv", "edit_reguser")) {
                             if ($rRow["is_reseller"]) {
                                 $rButtons .= "<a class=\"dropdown-item\" href=\"javascript:void(0);\" onClick=\"addCredits(" . $rRow["id"] . ");\">Adjust Credits</a>";
+                                $rButtons .= "<a class=\"dropdown-item\" href=\"javascript:void(0);\" onClick=\"sendMessage(" . $rRow["id"] . ", '" . htmlspecialchars(addslashes($rRow["username"]), ENT_QUOTES) . "');\">Send Message</a>";
                             }
                             $rButtons .= "<a class=\"dropdown-item\" href=\"user?id=" . $rRow["id"] . "\" " . (SettingsManager::getAll()["modal_edit"] ? "onClick=\"editModal(event, 'user', " . (int) $rRow["id"] . ", '" . str_replace("\"", "&quot;", str_replace("'", "\\'", $rRow["username"])) . "')\" data-modal=\"true\"" : "") . ">Edit</a>";
                             if ($rRow["status"] == 1) {
@@ -3968,6 +3969,7 @@ if ($rType == "lines") {
                         if (Authorization::check("adv", "edit_reguser")) {
                             if ($rRow["is_reseller"]) {
                                 $rButtons .= "<button title=\"Adjust Credits\" type=\"button\" class=\"btn btn-light waves-effect waves-light btn-xs tooltip\" onClick=\"addCredits(" . $rRow["id"] . ");\"><i class=\"mdi mdi-coin\"></i></button>";
+                                $rButtons .= "<button title=\"Send Message\" type=\"button\" class=\"btn btn-light waves-effect waves-light btn-xs tooltip\" onClick=\"sendMessage(" . $rRow["id"] . ", '" . htmlspecialchars(addslashes($rRow["username"]), ENT_QUOTES) . "');\"><i class=\"mdi mdi-email-outline\"></i></button>";
                             } else {
                                 $rButtons .= "<button disabled type=\"button\" class=\"btn btn-light waves-effect waves-light btn-xs tooltip\"><i class=\"mdi mdi-coin\"></i></button>";
                             }
