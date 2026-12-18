@@ -573,9 +573,12 @@ class CacheEngineCronJob implements CommandInterface {
     }
 
     /**
-     * Appends an automatic warning to lines.admin_notes when a line was used
-     * from more than 5 distinct IPs in the last 24 hours (credential sharing
-     * indicator). Re-warns at most once per line per 24h (marker in the note).
+     * Enforces the distinct-IP limit on normal lines (restreamers/MAG/E2 are
+     * excluded upstream by the lines_per_ip query). When a line reaches the
+     * limit within 24h: disables it (admin_enabled=0), rotates its password,
+     * kills its active connections, appends an AUTO-IP note to admin_notes
+     * and messages the reseller owner with the new credentials. Re-warns at
+     * most once per line per 24h (marker in the note).
      */
     private function warnExcessIPs(array $rDailyRows): void {
         global $db;
@@ -583,23 +586,70 @@ class CacheEngineCronJob implements CommandInterface {
         foreach ($rDailyRows as $rRow) {
             $rUserID = intval($rRow['user_id']);
             $rIPCount = intval($rRow['ip_count']);
-            if ($rUserID <= 0 || $rIPCount <= $rLimit) {
+            if ($rUserID <= 0 || $rIPCount < $rLimit) {
                 continue;
             }
-            $db->query('SELECT `admin_notes` FROM `lines` WHERE `id` = ?;', $rUserID);
+            $db->query('SELECT `admin_notes`, `admin_enabled`, `username`, `member_id` FROM `lines` WHERE `id` = ?;', $rUserID);
             if (0 >= $db->num_rows()) {
                 continue;
             }
-            $rNotes = ($db->get_row()['admin_notes'] ?? '');
-            if (preg_match_all('/\[AUTO-IP ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})/', (string) $rNotes, $rMatches)) {
+            $rLine = $db->get_row();
+            if (preg_match_all('/\[AUTO-IP ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})/', (string) ($rLine['admin_notes'] ?? ''), $rMatches)) {
                 $rLastWarning = strtotime(end($rMatches[1]));
                 if ($rLastWarning && (time() - $rLastWarning) < 86400) {
                     continue;
                 }
             }
-            $rWarning = '[AUTO-IP ' . date('Y-m-d H:i') . '] IP WARNING: ' . $rIPCount . ' distinct IPs in the last 24h (limit ' . $rLimit . '). Possible credential sharing.';
+            $rNewPassword = null;
+            if (intval($rLine['admin_enabled']) == 1) {
+                $rNewPassword = $this->generateLinePassword();
+                $db->query('UPDATE `lines` SET `admin_enabled` = 0, `password` = ? WHERE `id` = ?;', $rNewPassword, $rUserID);
+                LineService::updateLineSignal($rUserID);
+                $this->closeLineConnections($rUserID);
+            }
+            $rWarning = '[AUTO-IP ' . date('Y-m-d H:i') . '] IP WARNING: ' . $rIPCount . ' distinct IPs in the last 24h (limit ' . $rLimit . '). Possible credential sharing.' . ($rNewPassword ? ' Line disabled and password rotated.' : ' Line was already disabled.');
             $db->query('UPDATE `lines` SET `admin_notes` = CONCAT_WS(\'\n\', NULLIF(`admin_notes`, \'\'), ?) WHERE `id` = ?;', $rWarning, $rUserID);
+            if ($rNewPassword) {
+                $this->notifyResellerOwner(intval($rLine['member_id']), (string) $rLine['username'], $rNewPassword, $rIPCount, $rLimit);
+            }
         }
+    }
+
+    private function generateLinePassword(): string {
+        $rChars = '23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ';
+        $rMax = strlen($rChars) - 1;
+        $rResult = '';
+        for ($i = 0; $i < 10; $i++) {
+            $rResult .= $rChars[random_int(0, $rMax)];
+        }
+        return $rResult;
+    }
+
+    private function closeLineConnections(int $rUserID): void {
+        global $db;
+        if (SettingsManager::getAll()['redis_handler']) {
+            foreach (ConnectionTracker::getRedisConnections($rUserID, null, null, true, false, false) as $rConnection) {
+                ConnectionTracker::closeConnection($rConnection);
+            }
+        } else {
+            $db->query('SELECT * FROM `lines_live` WHERE `user_id` = ?;', $rUserID);
+            foreach ($db->get_rows() as $rRow) {
+                ConnectionTracker::closeConnection($rRow);
+            }
+        }
+    }
+
+    private function notifyResellerOwner(int $rMemberID, string $rUsername, string $rNewPassword, int $rIPCount, int $rLimit): void {
+        global $db;
+        if ($rMemberID <= 0) {
+            return;
+        }
+        $db->query('SELECT `u`.`id` FROM `users` `u` LEFT JOIN `users_groups` `ug` ON `ug`.`group_id` = `u`.`member_group_id` WHERE `u`.`id` = ? AND `ug`.`is_reseller` = 1;', $rMemberID);
+        if (0 >= $db->num_rows()) {
+            return;
+        }
+        $rMessage = 'Your line "' . $rUsername . '" was automatically disabled: it was used from ' . $rIPCount . ' distinct IPs in the last 24 hours (limit ' . $rLimit . '), which indicates credential sharing. The password has been rotated. New credentials: username=' . $rUsername . ' password=' . $rNewPassword . '. Please contact the administration to review and re-enable the line.';
+        $db->query('INSERT INTO `users_messages`(`user_id`, `admin_id`, `message`, `created_at`) VALUES(?, NULL, ?, ?);', $rMemberID, $rMessage, time());
     }
 
     private function generateTheftDetection(): void {
